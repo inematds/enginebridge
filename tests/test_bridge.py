@@ -31,6 +31,9 @@ class BridgeTests(unittest.TestCase):
         self.env.write_text('INEMA_CODEX_EXECUTOR=central-codex\nINEMA_CODEX_EXECUTOR_EFFORT=medium\nINEMA_CLAUDE_EXECUTOR=central-claude\nINEMA_CLAUDE_EXECUTOR_EFFORT=low\n')
         self.cfg = yaml.safe_load((ROOT / 'config/enginebridge.yaml').read_text())
         self.cfg['modelos_env'] = str(self.env)
+        # A escolha ao vivo (`prefer`, botão do painel) muda o yaml real; os testes partem sempre do Codex.
+        self.cfg['global']['motor_preferido'] = 'codex'
+        self.cfg['global']['alternativas'] = ['claude', 'codex']
         self.cfg['motores']['codex'].pop('conta_env')
         self.cfg['motores']['claude'].pop('conta_env')
         self.path = self.root / 'policy.yaml'

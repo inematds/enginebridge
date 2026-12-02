@@ -1,0 +1,265 @@
+#!/usr/bin/env python3
+"""motor-troca — mostra e troca o motor (Claude/Codex) de cada serviço e a conta de cada plataforma.
+
+  motor-troca status                    → JSON: serviços (motor configurado e conta em uso), contas e níveis
+  motor-troca motor <serviço|todos> <claude|codex>
+  motor-troca conta <claude|codex> <conta>   (claude: nei|inematds · codex: nei|inematds|tec)
+  motor-troca tudo <claude|codex> <conta>     → todos os serviços nesse motor + essa conta
+
+Pedido do Nei (02/12/2026): "um botão para mudar tudo, escolher qual plataforma, ou mudar cada um".
+Usado pelo card EngineBridge do painel Jarvis (v3) e pelo terminal. Lista FECHADA: nenhum caminho ou
+texto livre vem de fora. YAML editado por linha (indentação exata), para não perder comentários.
+Reinício: só o que precisa (troca de conta = serviços sempre ligados; motor do inemaccbot = ele),
+agendado destacado (systemd-run) para o v3 poder responder antes; serviço ocupado fica de fora e é avisado.
+Testes: MOTOR_TROCA_HOME=<home falso> e MOTOR_TROCA_SECO=1 (não chama systemctl nem *-conta).
+"""
+import json
+import os
+import re
+import sqlite3
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+HOME = Path(os.environ.get('MOTOR_TROCA_HOME') or Path.home())
+SECO = os.environ.get('MOTOR_TROCA_SECO') == '1'
+P = HOME / 'projetos'
+CFG = HOME / '.config/inema'
+MOTORES = ('claude', 'codex')
+CONTAS = {'claude': ('nei', 'inematds'), 'codex': ('nei', 'inematds', 'tec')}
+PASTA_CODEX = {'nei': '.codex', 'inematds': '.codex-2', 'tec': '.codex-tec'}
+SEMPRE_LIGADOS = ('openpcbotv3', 'inemaccbot', 'aventuras-produz', 'aventuras-fila')
+
+# id → como ler/gravar o motor. tipo: yaml-raiz (linha "motor:"), yaml-etapas (linhas "    motor:"),
+# exb (motor_preferido), env (CHAVE=valor num .env), fixo (só leitura).
+SERVICOS = [
+    {'id': 'exb', 'nome': 'exb (EngineBridge)', 'tipo': 'exb', 'arquivo': P / 'enginebridge/config/enginebridge.yaml', 'reinicia': [], 'processo': None},
+    {'id': 'v3', 'nome': 'v3 (openpcbotv3)', 'tipo': 'yaml-raiz', 'arquivo': P / 'openpcbotv3/config/agentes-ia.yaml', 'reinicia': [], 'processo': 'openpcbotv3'},
+    {'id': 'inemaccbot', 'nome': 'inemaccbot', 'tipo': 'env', 'chave': 'MOTOR_PADRAO', 'padrao': 'claude', 'arquivo': P / 'inemaccbot/.env', 'reinicia': ['inemaccbot'], 'processo': 'inemaccbot'},
+    {'id': 'aventuras', 'nome': 'Aventuras (produção e classificação)', 'tipo': 'yaml-etapas', 'arquivo': P / 'aventurasinemavideo/auto/ia.yaml', 'reinicia': [], 'processo': 'aventuras-produz'},
+    {'id': 'continua', 'nome': 'continua (vigia)', 'tipo': 'yaml-etapas', 'arquivo': P / 'wifi/continua/ia.yaml', 'reinicia': [], 'processo': None},
+    {'id': 'traducao', 'nome': 'Tradução (inema-traduz)', 'tipo': 'fixo', 'chave': 'INEMA_TRADUCAO_MOTOR', 'arquivo': CFG / 'modelos.env', 'motivo': 'fixo pela regra do CLAUDE.md (Sonnet 5.5 da inematds)', 'reinicia': [], 'processo': None},
+    {'id': 'remaster', 'nome': 'Remaster de imagens (Aventuras)', 'tipo': 'fixo', 'valor': 'codex', 'arquivo': P / 'aventurasinemavideo/motor/remaster_codex.py', 'motivo': 'sempre Codex (gera imagem)', 'reinicia': [], 'processo': None},
+]
+POR_ID = {s['id']: s for s in SERVICOS}
+TROCAVEIS = [s['id'] for s in SERVICOS if s['tipo'] != 'fixo']
+RE_RAIZ = re.compile(r'^motor:\s*(\S+)', re.M)
+RE_ETAPA = re.compile(r'^    motor:\s*(\S+)', re.M)
+RE_EXB = re.compile(r'^  motor_preferido:\s*(\S+)', re.M)
+
+
+def ler_env(arq):
+    o = {}
+    try:
+        for l in Path(arq).read_text().splitlines():
+            m = re.match(r'^\s*([A-Za-z0-9_]+)=(.*)$', l)
+            if m:
+                o[m.group(1)] = m.group(2).strip().strip('"\'')
+    except OSError:
+        pass
+    return o
+
+
+def ler_motor(s):
+    try:
+        if s['tipo'] == 'fixo':
+            return s.get('valor') or ler_env(s['arquivo']).get(s['chave'])
+        if s['tipo'] == 'env':
+            return ler_env(s['arquivo']).get(s['chave']) or s['padrao']
+        txt = s['arquivo'].read_text()
+        rx = {'exb': RE_EXB, 'yaml-raiz': RE_RAIZ, 'yaml-etapas': RE_ETAPA}[s['tipo']]
+        vals = sorted(set(rx.findall(txt)))
+        return vals[0] if len(vals) == 1 else ('misto: ' + ', '.join(vals) if vals else None)
+    except OSError:
+        return None
+
+
+def gravar_motor(s, motor):
+    """Troca o motor de um serviço editando só a linha certa. Devolve True se mudou algo."""
+    arq = s['arquivo']
+    if s['tipo'] == 'env':
+        linhas = arq.read_text().splitlines(keepends=True) if arq.exists() else []
+        nova, achou = f"{s['chave']}={motor}\n", False
+        for i, l in enumerate(linhas):
+            if re.match(rf"^\s*{s['chave']}=", l):
+                if l == nova:
+                    return False
+                linhas[i], achou = nova, True
+        if not achou:
+            if linhas and not linhas[-1].endswith('\n'):
+                linhas[-1] += '\n'
+            linhas.append(nova)
+        tmp = arq.with_suffix(arq.suffix + '.motor-troca.tmp')
+        tmp.write_text(''.join(linhas))
+        os.chmod(tmp, arq.stat().st_mode if arq.exists() else 0o600)
+        os.replace(tmp, arq)
+        return True
+    rx = {'exb': RE_EXB, 'yaml-raiz': RE_RAIZ, 'yaml-etapas': RE_ETAPA}[s['tipo']]
+    txt = arq.read_text()
+    if not rx.search(txt):
+        raise SystemExit(f'{s["id"]}: linha de motor não encontrada em {arq}')
+    novo = rx.sub(lambda m: m.group(0)[: m.start(1) - m.start(0)] + motor, txt)
+    if novo == txt:
+        return False
+    tmp = arq.with_suffix(arq.suffix + '.motor-troca.tmp')
+    tmp.write_text(novo)
+    os.chmod(tmp, arq.stat().st_mode)
+    os.replace(tmp, arq)
+    return True
+
+
+def pid_de(unidade):
+    if SECO:
+        return None
+    r = subprocess.run(['systemctl', '--user', 'show', '-p', 'MainPID', '--value', unidade], capture_output=True, text=True)
+    p = r.stdout.strip()
+    return p if p and p != '0' else None
+
+
+def em_uso(unidade):
+    """Conta que o processo está usando de verdade (o ambiente dele), não a escolhida."""
+    p = pid_de(unidade)
+    if not p:
+        return None
+    try:
+        env = dict(x.split('=', 1) for x in Path(f'/proc/{p}/environ').read_bytes().decode(errors='ignore').split('\0') if '=' in x)
+    except OSError:
+        return None
+    cd = env.get('CLAUDE_CONFIG_DIR', '')
+    ch = env.get('CODEX_HOME', str(HOME / '.codex'))
+    return {'claude': 'inematds' if cd.endswith('.claude-inematds') else 'nei',
+            'codex': {v: k for k, v in PASTA_CODEX.items()}.get(Path(ch).name, Path(ch).name)}
+
+
+def contas_escolhidas():
+    cl = ler_env(CFG / 'claude-conta.env').get('CONTA') or 'nei'
+    ch = ler_env(CFG / 'codex-conta.env').get('CODEX_HOME') or str(HOME / '.codex')
+    return {'claude': cl, 'codex': {v: k for k, v in PASTA_CODEX.items()}.get(Path(ch).name, Path(ch).name)}
+
+
+def ocupado(unidade):
+    """Motivo para NÃO reiniciar agora (ou None). v3: job em andamento; Aventuras: fora do sleep entre episódios."""
+    if SECO:
+        return None
+    if unidade == 'openpcbotv3':
+        try:
+            db = sqlite3.connect(f'file:{P}/openpcbotv3/store/openpcbotv3.db?mode=ro', uri=True, timeout=3)
+            n = db.execute("SELECT count(*) FROM jobs WHERE status NOT IN ('done','failed','canceled') AND kind != 'cron'").fetchone()[0]
+            db.close()
+            return f'{n} pedido(s) em andamento' if n else None
+        except sqlite3.Error:
+            return None
+    if unidade.startswith('aventuras-'):
+        p = pid_de(unidade)
+        if not p:
+            return None
+        r = subprocess.run(['ps', '-o', 'comm=', '--ppid', p], capture_output=True, text=True)
+        filhos = [x.strip() for x in r.stdout.splitlines() if x.strip()]
+        return None if all(f == 'sleep' for f in filhos) else 'episódio em andamento'
+    return None
+
+
+def reiniciar(unidades):
+    """Agenda o reinício destacado (3 s) do que estiver livre; devolve (agendados, pulados{unidade: motivo})."""
+    ag, pul = [], {}
+    for u in dict.fromkeys(unidades):
+        if not SECO and subprocess.run(['systemctl', '--user', 'is-active', '-q', u]).returncode != 0:
+            continue
+        m = ocupado(u)
+        if m:
+            pul[u] = m
+        else:
+            ag.append(u)
+    if ag and not SECO:
+        subprocess.run(['systemd-run', '--user', '--collect', '--on-active=3', f'--unit=motor-troca-{int(time.time())}',
+                        'systemctl', '--user', 'restart', *ag], capture_output=True, text=True, check=False)
+    return ag, pul
+
+
+def niveis():
+    env = ler_env(CFG / 'modelos.env')
+    out = []
+    for n in ('SUPER', 'TOPO', 'EXECUTOR', 'MENOR'):
+        linha = {'nivel': n}
+        for m in ('CLAUDE', 'CODEX', 'OLLAMA'):
+            linha[m.lower()] = env.get(f'INEMA_{m}_{n}') or None
+            linha[m.lower() + '_esforco'] = env.get(f'INEMA_{m}_{n}_EFFORT') or None
+        out.append(linha)
+    return out
+
+
+def status():
+    esc = contas_escolhidas()
+    lista = []
+    for s in SERVICOS:
+        motor = ler_motor(s)
+        uso = em_uso(s['processo']) if s['processo'] else None
+        conta = uso.get(motor) if uso and motor in MOTORES else None
+        if s['id'] == 'traducao':
+            conta = 'inematds' if '.claude-inematds' in ler_env(CFG / 'modelos.env').get('INEMA_TRADUCAO_CLAUDE_DIR', '') else 'nei'
+        elif conta is None and motor in MOTORES:
+            conta = esc[motor]  # sem processo próprio: usa a escolha geral na próxima chamada
+        lista.append({'id': s['id'], 'nome': s['nome'], 'motor': motor, 'conta': conta,
+                      'diverge': bool(conta and motor in MOTORES and s['id'] != 'traducao' and conta != esc[motor]),
+                      'trocavel': s['tipo'] != 'fixo', 'motivo': s.get('motivo'),
+                      'arquivo': str(s['arquivo']).replace(str(HOME), '~')})
+    return {'servicos': lista, 'contas': {k: {'escolhida': esc[k], 'opcoes': list(CONTAS[k])} for k in MOTORES},
+            'motores': list(MOTORES), 'niveis': niveis()}
+
+
+def trocar_motor(alvo, motor):
+    ids = TROCAVEIS if alvo == 'todos' else [alvo]
+    mudou, reinicia = [], []
+    for i in ids:
+        s = POR_ID[i]
+        if s['tipo'] == 'exb' and not SECO:
+            r = subprocess.run([sys.executable, '-m', 'enginebridge', 'prefer', motor], cwd=P / 'enginebridge', capture_output=True, text=True)
+            if r.returncode != 0:
+                raise SystemExit('exb: ' + (r.stderr or r.stdout)[-300:])
+            mudou.append(i)
+            continue
+        if gravar_motor(s, motor):
+            mudou.append(i)
+            reinicia += s['reinicia']
+    return mudou, reinicia
+
+
+def trocar_conta(plataforma, conta):
+    if not SECO:
+        r = subprocess.run([str(HOME / '.local/bin' / f'{plataforma}-conta'), conta], capture_output=True, text=True)
+        if r.returncode != 0:
+            raise SystemExit(f'{plataforma}-conta recusou: ' + (r.stderr or r.stdout)[-300:])
+    return list(SEMPRE_LIGADOS)
+
+
+def main(a):
+    if not a or a[0] in ('-h', '--help'):
+        print(__doc__)
+        return 0
+    cmd = a[0]
+    if cmd == 'status':
+        print(json.dumps(status(), ensure_ascii=False))
+        return 0
+    res = {'ok': True}
+    reinicia = []
+    if cmd == 'motor' and len(a) == 3 and (a[1] == 'todos' or a[1] in TROCAVEIS) and a[2] in MOTORES:
+        res['mudou'], reinicia = trocar_motor(a[1], a[2])
+    elif cmd == 'conta' and len(a) == 3 and a[1] in MOTORES and a[2] in CONTAS[a[1]]:
+        reinicia = trocar_conta(a[1], a[2])
+        res['conta'] = {a[1]: a[2]}
+    elif cmd == 'tudo' and len(a) == 3 and a[1] in MOTORES and a[2] in CONTAS[a[1]]:
+        res['mudou'], r1 = trocar_motor('todos', a[1])
+        reinicia = r1 + trocar_conta(a[1], a[2])
+        res['conta'] = {a[1]: a[2]}
+    else:
+        print('uso: motor-troca status | motor <' + '|'.join(TROCAVEIS) + '|todos> <claude|codex> | '
+              'conta <claude nei|inematds | codex nei|inematds|tec> | tudo <claude|codex> <conta>', file=sys.stderr)
+        return 2
+    res['reiniciando'], res['pulados'] = reiniciar(reinicia)
+    print(json.dumps(res, ensure_ascii=False))
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

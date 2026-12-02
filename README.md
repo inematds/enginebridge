@@ -58,6 +58,7 @@ Cada assinatura do Claude Code fica numa pasta própria de login: a primeira na 
 4. 🧠 Trocar o padrão: `claude-conta inematds` (ou `claude-conta nei` para voltar). Vale para terminais novos, timers, serviços que iniciarem depois e o EngineBridge; `--reinicia` também reinicia os serviços sempre ligados.
 5. 🧠 Usar a outra conta numa sessão só, sem mudar o padrão: `CLAUDE_CONFIG_DIR=~/.claude-inematds claude`.
 6. ⚙️ O EngineBridge lê a escolha pelo `conta_env` do motor claude, dá a cada conta seu próprio pool de cota (`claude-principal:claude-inematds`) e recusa trabalho resolvido na conta anterior ("Conta alterada").
+7. 🧠 Ver e trocar motor e conta de cada serviço: `scripts/motor-troca status`, `motor-troca motor <exb|v3|inemaccbot|aventuras|continua|todos> <claude|codex>`, `motor-troca conta <claude|codex> <conta>` ou `motor-troca tudo <claude|codex> <conta>`. Os mesmos botões ficam no card EngineBridge do painel Jarvis (v3). Troca de conta reinicia os bots sempre ligados em 3 s; serviço ocupado fica de fora e é avisado.
 
 A barra de status mostra `cc:` e `cx:` com a conta do Claude e do Codex de cada sessão. Sessões e serviços já abertos continuam na conta antiga até reiniciar. A conta da pasta padrão é usada sem a variável `CLAUDE_CONFIG_DIR`: com ela, o Claude leria outro arquivo de estado e perderia conectores. Conectores com login próprio (MCP) pedem login de novo na pasta nova.
 
