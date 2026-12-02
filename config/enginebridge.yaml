@@ -2,7 +2,7 @@
 version: 1
 modelos_env: ~/.config/inema/modelos.env
 global:
-  motor_preferido: codex
+  motor_preferido: claude
   nivel_padrao: executor
   alternativas: [claude, codex]
   timeout: 180
