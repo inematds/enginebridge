@@ -29,7 +29,9 @@ CFG = HOME / '.config/inema'
 MOTORES = ('claude', 'codex')
 CONTAS = {'claude': ('nei', 'inematds'), 'codex': ('nei', 'inematds', 'tec')}
 PASTA_CODEX = {'nei': '.codex', 'inematds': '.codex-2', 'tec': '.codex-tec'}
-SEMPRE_LIGADOS = ('openpcbotv3', 'inemaccbot', 'aventuras-produz', 'aventuras-fila')
+# Os mesmos serviços que o claude-conta/codex-conta reiniciam com --reinicia.
+SEMPRE_LIGADOS = {'claude': ('openpcbotv3', 'inemaccbot', 'aventuras-produz', 'aventuras-fila'),
+                  'codex': ('openpcbotv3', 'inemaccbot', 'aventuras-produz', 'aventuras-fila', 'yt-master-dashboard')}
 
 # id → como ler/gravar o motor. tipo: yaml-raiz (linha "motor:"), yaml-etapas (linhas "    motor:"),
 # exb (motor_preferido), env (CHAVE=valor num .env), fixo (só leitura).
@@ -79,6 +81,8 @@ def gravar_motor(s, motor):
     """Troca o motor de um serviço editando só a linha certa. Devolve True se mudou algo."""
     arq = s['arquivo']
     if s['tipo'] == 'env':
+        if ler_motor(s) == motor:
+            return False  # sem a chave vale o padrão; igual ao pedido = nada a fazer
         linhas = arq.read_text().splitlines(keepends=True) if arq.exists() else []
         nova, achou = f"{s['chave']}={motor}\n", False
         for i, l in enumerate(linhas):
@@ -150,6 +154,13 @@ def ocupado(unidade):
             return f'{n} pedido(s) em andamento' if n else None
         except sqlite3.Error:
             return None
+    if unidade == 'inemaccbot':
+        p = pid_de(unidade)
+        if not p:
+            return None
+        r = subprocess.run(['ps', '-o', 'comm=', '--ppid', p], capture_output=True, text=True)
+        filhos = [x.strip() for x in r.stdout.splitlines() if x.strip()]
+        return f'{len(filhos)} tarefa(s) rodando' if filhos else None
     if unidade.startswith('aventuras-'):
         p = pid_de(unidade)
         if not p:
@@ -172,8 +183,10 @@ def reiniciar(unidades):
         else:
             ag.append(u)
     if ag and not SECO:
-        subprocess.run(['systemd-run', '--user', '--collect', '--on-active=3', f'--unit=motor-troca-{int(time.time())}',
-                        'systemctl', '--user', 'restart', *ag], capture_output=True, text=True, check=False)
+        r = subprocess.run(['systemd-run', '--user', '--collect', '--on-active=3', f'--unit=motor-troca-{int(time.time())}',
+                            'systemctl', '--user', 'restart', *ag], capture_output=True, text=True, check=False)
+        if r.returncode != 0:
+            raise SystemExit('não consegui agendar o reinício (systemd-run): ' + (r.stderr or r.stdout)[-300:])
     return ag, pul
 
 
@@ -214,6 +227,8 @@ def trocar_motor(alvo, motor):
     for i in ids:
         s = POR_ID[i]
         if s['tipo'] == 'exb' and not SECO:
+            if ler_motor(s) == motor:
+                continue
             r = subprocess.run([sys.executable, '-m', 'enginebridge', 'prefer', motor], cwd=P / 'enginebridge', capture_output=True, text=True)
             if r.returncode != 0:
                 raise SystemExit('exb: ' + (r.stderr or r.stdout)[-300:])
@@ -230,7 +245,7 @@ def trocar_conta(plataforma, conta):
         r = subprocess.run([str(HOME / '.local/bin' / f'{plataforma}-conta'), conta], capture_output=True, text=True)
         if r.returncode != 0:
             raise SystemExit(f'{plataforma}-conta recusou: ' + (r.stderr or r.stdout)[-300:])
-    return list(SEMPRE_LIGADOS)
+    return list(SEMPRE_LIGADOS[plataforma])
 
 
 def main(a):

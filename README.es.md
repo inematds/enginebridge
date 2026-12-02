@@ -8,7 +8,7 @@
 
 Tu automatización puede detenerse cuando una suscripción alcanza su cuota, aunque haya otra disponible. EngineBridge es una herramienta local para elegir qué motor de IA atiende cada etapa y usar una alternativa declarada cuando esté permitido. Está pensada para quienes mantienen bots, scripts y rutinas con Claude Code y Codex. Tú defines los perfiles, modelos y esfuerzo; el programa resuelve la elección sin consultar a una IA. Para ejecutar textos, se necesitan Python y los programas autenticados mediante suscripción.
 
-**Versión 1.2.1 — núcleo local funcional; la integración con los sistemas reales aún está pendiente.**
+**Versión 1.3.1 — núcleo local funcional; la integración con los sistemas reales aún está pendiente.**
 
 [Guía completa](https://inematds.github.io/enginebridge/guia/es/) · [Arquitectura](docs/ARQUITETURA.md) · [Plan de adopción](docs/ADOCAO.md) · [Referencias y revisión de Astra](docs/REFERENCIAS.md)
 
@@ -60,6 +60,7 @@ Cada suscripción de Claude Code queda en una carpeta de inicio de sesión propi
 4. 🧠 Cambiar la cuenta predeterminada: `claude-conta inematds` (o `claude-conta nei` para volver). Se aplica a terminales nuevos, temporizadores, servicios que se inicien después y EngineBridge; `--reinicia` también reinicia los servicios que están siempre activos.
 5. 🧠 Usar la otra cuenta en una sola sesión, sin cambiar la predeterminada: `CLAUDE_CONFIG_DIR=~/.claude-inematds claude`.
 6. ⚙️ EngineBridge lee la selección mediante `conta_env` del motor claude, asigna a cada cuenta su propio pool de cuota (`claude-principal:claude-inematds`) y rechaza el trabajo resuelto en la cuenta anterior ("Conta alterada").
+7. 🧠 Ver y cambiar el motor y la cuenta de cada servicio: `scripts/motor-troca status`, `motor-troca motor <exb|v3|inemaccbot|aventuras|continua|todos> <claude|codex>`, `motor-troca conta <claude|codex> <conta>` o `motor-troca tudo <claude|codex> <conta>`. Los mismos botones están en la tarjeta EngineBridge del panel Jarvis (v3). El cambio de cuenta reinicia los bots siempre activos en 3 s; un servicio ocupado se deja fuera y se avisa.
 
 La barra de estado muestra `cc:` y `cx:` con la cuenta de Claude y Codex de cada sesión. Las sesiones y los servicios ya abiertos siguen usando la cuenta anterior hasta reiniciarse. Se usa la cuenta de la carpeta predeterminada cuando no está la variable `CLAUDE_CONFIG_DIR`: con ella, Claude leería otro archivo de estado y perdería los conectores. Los conectores con inicio de sesión propio (MCP) piden iniciar sesión de nuevo en la carpeta nueva.
 
