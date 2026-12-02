@@ -22,6 +22,8 @@ import sys
 import time
 from pathlib import Path
 
+import yaml
+
 HOME = Path(os.environ.get('MOTOR_TROCA_HOME') or Path.home())
 SECO = os.environ.get('MOTOR_TROCA_SECO') == '1'
 P = HOME / 'projetos'
@@ -40,7 +42,6 @@ SERVICOS = [
     {'id': 'v3', 'nome': 'v3 (openpcbotv3)', 'tipo': 'yaml-raiz', 'arquivo': P / 'openpcbotv3/config/agentes-ia.yaml', 'reinicia': [], 'processo': 'openpcbotv3'},
     {'id': 'inemaccbot', 'nome': 'inemaccbot', 'tipo': 'env', 'chave': 'MOTOR_PADRAO', 'padrao': 'claude', 'arquivo': P / 'inemaccbot/.env', 'reinicia': ['inemaccbot'], 'processo': 'inemaccbot'},
     {'id': 'aventuras', 'nome': 'Aventuras (produção e classificação)', 'tipo': 'yaml-etapas', 'arquivo': P / 'aventurasinemavideo/auto/ia.yaml', 'reinicia': [], 'processo': 'aventuras-produz'},
-    {'id': 'continua', 'nome': 'continua (vigia)', 'tipo': 'yaml-etapas', 'arquivo': P / 'wifi/continua/ia.yaml', 'reinicia': [], 'processo': None},
     {'id': 'traducao', 'nome': 'Tradução (inema-traduz)', 'tipo': 'fixo', 'chave': 'INEMA_TRADUCAO_MOTOR', 'arquivo': CFG / 'modelos.env', 'motivo': 'fixo pela regra do CLAUDE.md (Sonnet 5.5 da inematds)', 'reinicia': [], 'processo': None},
     {'id': 'remaster', 'nome': 'Remaster de imagens (Aventuras)', 'tipo': 'fixo', 'valor': 'codex', 'arquivo': P / 'aventurasinemavideo/motor/remaster_codex.py', 'motivo': 'sempre Codex (gera imagem)', 'reinicia': [], 'processo': None},
 ]
@@ -202,6 +203,182 @@ def niveis():
     return out
 
 
+# ---- Agendados (cron e timers do systemd) — Nei, 02/12/2026: "os crons não estão na lista do exb".
+# Um item por ia.yaml (sistema); `quando` = timers (.timer) e trechos do crontab que o usam.
+# Troca só etapa por ASSINATURA com capacidade texto/agente/visao/mcp; imagem e API ficam fixas.
+# mcp fica FORA: o conector (Metricool) é da conta; a inematds do Claude não tem nenhum (02/12).
+CAPS_TROCA = {'texto', 'agente', 'visao'}
+AGENDADOS = [
+    {'id': 'advviral', 'nome': 'advviral (vídeos de advocacia)', 'arquivo': P / 'advviral/auto/ia.yaml', 'timers': ['advviral-diario', 'advviral-semanal', 'advviral-domingo']},
+    {'id': 'contaviral', 'nome': 'contaviral (contabilidade)', 'arquivo': P / 'contaviral/auto/ia.yaml', 'timers': ['contaviral-diario', 'contaviral-semanal', 'contaviral-domingo']},
+    {'id': 'finviral', 'nome': 'finviral (finanças)', 'arquivo': P / 'finviral/auto/ia.yaml', 'timers': ['finviral-diario', 'finviral-semanal', 'finviral-domingo']},
+    {'id': 'futviral', 'nome': 'futviral (futebol)', 'arquivo': P / 'futviral/auto/ia.yaml', 'timers': ['futviral-diario', 'futviral-semanal', 'futviral-domingo']},
+    {'id': 'saudeviral', 'nome': 'saudeviral (saúde)', 'arquivo': P / 'saudeviral/auto/ia.yaml', 'timers': ['saudeviral-diario', 'saudeviral-semanal', 'saudeviral-domingo']},
+    {'id': 'clima', 'nome': 'Clima / eventos extremos', 'arquivo': P / 'eventosextremospub/auto/ia.yaml', 'timers': ['clima-dia', 'clima-semana', 'clima-mundo', 'clima-sul', 'clima-alerta', 'clima-terremotos', 'clima-sismo-alertas', 'clima-publicacoes', 'clima24h-diario', 'previsao-dia']},
+    {'id': 'r7ex', 'nome': 'r7ex (produção)', 'arquivo': P / 'r7ex/producao/ia.yaml', 'timers': ['r7ex-producao', 'fila-lives7']},
+    {'id': 'rtex', 'nome': 'rtex (produção)', 'arquivo': P / 'rtex/producao/ia.yaml', 'timers': ['rtex-producao']},
+    {'id': 'rtexjp', 'nome': 'rtexjp (produção)', 'arquivo': P / 'rtexjp/producao/ia.yaml', 'timers': ['rtexjp-producao']},
+    {'id': 'gitbombando', 'nome': 'gitbombando', 'arquivo': P / 'gitbombando/auto/ia.yaml', 'timers': ['gitbombando-retrato', 'gitbombando-grade-dia', 'gitbombando-grade-semana', 'gitbombando-grade-top5', 'gitbombando-grade-area', 'gitbombando-grade-agentes']},
+    {'id': 'metricool-pub2', 'nome': 'metricool-pub2 (lives11)', 'arquivo': P / 'metricool-pub2/auto/ia.yaml', 'timers': ['metricool-lives11']},
+    {'id': 'verdade', 'nome': 'verdade-das-redes', 'arquivo': P / 'verdade-das-redes/auto/ia.yaml', 'timers': ['verdade-metricool', 'verdade-youtube']},
+    {'id': 'continua', 'nome': 'continua (vigia)', 'arquivo': P / 'wifi/continua/ia.yaml', 'timers': ['continua', 'continua-vistoria-hora', 'continua-vistoria-dia']},
+    {'id': 'radar-oportunidades', 'nome': 'Radar de oportunidades', 'arquivo': P / 'wifi/radar-oportunidades/ia.yaml', 'timers': ['radar-oportunidades']},
+    {'id': 'minha-escada', 'nome': 'Minha escada', 'arquivo': P / 'wifi/minha-escada/ia.yaml', 'timers': ['minha-escada']},
+    {'id': 'vigia-izabela', 'nome': 'vigia-izabela', 'arquivo': P / 'wifi/vigia-izabela/ia.yaml', 'timers': ['vigia-izabela', 'vigia-izabela-conferir']},
+    {'id': 'vigia-saraev', 'nome': 'vigia-saraev', 'arquivo': P / 'wifi/vigia-saraev/ia.yaml', 'timers': ['vigia-saraev']},
+    {'id': 'hindsight', 'nome': 'Memória (hindsight)', 'arquivo': P / 'wifi/hindsight-piloto/ia.yaml', 'timers': ['hindsight-carga', 'hindsight-semana']},
+    {'id': 'cerebro-vip', 'nome': 'cerebro-vip (wiki)', 'arquivo': P / 'cerebro-vip/auto/ia.yaml', 'cron': ['run_incremental.sh']},
+    {'id': 'inemanews', 'nome': 'inemanews (notícias)', 'arquivo': P / 'inemanews/auto/ia.yaml', 'cron': ['gera-noticias.sh']},
+    {'id': 'telegram', 'nome': 'Resumos do Telegram (inemabuscas)', 'arquivo': P / 'telegramtopicosindex/auto/ia.yaml', 'cron': ['sync-telegram.sh', 'sync-resumos.sh'], 'timers': ['free-youtube']},
+]
+# Chamam o motor direto no código (sem ia.yaml): aparecem, sem botão.
+AGENDADOS_FIXOS = [
+    {'id': 'rede-inema', 'nome': 'Rede INEMA (agente)', 'timers': ['rede-inema-agente'], 'motor': 'claude', 'modelo': 'sonnet (REDE_MODELO)', 'motivo': 'fixo no código: rede-inema-pro/agente/avalia.mjs'},
+    {'id': 'portal-novidades', 'nome': 'Portal: novidades e tradução', 'cron': ['gera-novidades.sh'], 'motor': 'claude', 'modelo': 'tradutor central (INEMA_TRADUCAO_MODELO)', 'motivo': 'usa o inema-traduz'},
+]
+AG_POR_ID = {a['id']: a for a in AGENDADOS}
+NIVEIS_IA = ('SUPER', 'TOPO', 'EXECUTOR', 'MENOR')
+
+
+def _blocos_etapas(linhas):
+    """[(nome, início, fim)] de cada etapa: chave de 2 espaços dentro de `etapas:`, até a próxima chave de 2 espaços
+    ou até a próxima chave de raiz."""
+    out, dentro, atual = [], False, None
+    for i, l in enumerate(linhas):
+        if re.match(r'^etapas:\s*$', l):
+            dentro = True
+            continue
+        if not dentro:
+            continue
+        if re.match(r'^[^\s#]', l):          # chave de raiz: acabou o bloco etapas
+            break
+        m = re.match(r'^  ([\w-]+):\s*$', l)
+        if m:
+            if atual:
+                out.append((atual[0], atual[1], i))
+            atual = (m.group(1), i)
+    else:
+        i = len(linhas)
+    if atual:
+        out.append((atual[0], atual[1], i))
+    return out
+
+
+def _resolve(motor, modelo, esforco, env):
+    pre = {'claude': 'CLAUDE', 'codex': 'CODEX', 'anthropic': 'CLAUDE'}.get(str(motor).strip('"'))
+    if modelo in NIVEIS_IA and pre:
+        m = env.get(f'INEMA_{pre}_{modelo}') or (env.get(f'INEMA_{pre}_TOPO') if modelo == 'SUPER' else None)
+        e = env.get(f'INEMA_{pre}_{modelo}_EFFORT') if esforco in (None, modelo) else esforco
+        return m, e or None, modelo
+    return modelo, esforco, None
+
+
+def conectores(motor, conta):
+    """Nomes dos servidores MCP configurados na conta (Claude: .claude.json da pasta; Codex: config.toml)."""
+    nomes = set()
+    try:
+        if motor == 'claude':
+            # Autorizado = tem login OAuth na conta e não está marcado como "precisa autenticar".
+            pasta = HOME / ('.claude' if conta == 'nei' else '.claude-inematds')
+            cred = json.loads((pasta / '.credentials.json').read_text())
+            nomes |= {k.split('|')[0] for k in cred.get('mcpOAuth', {})}
+            try:
+                nomes -= set(json.loads((pasta / 'mcp-needs-auth-cache.json').read_text()))
+            except (OSError, ValueError):
+                pass
+        else:
+            txt = (HOME / PASTA_CODEX.get(conta, '.codex') / 'config.toml').read_text()
+            nomes |= set(re.findall(r'^\[mcp_servers\.([\w-]+)\]', txt, re.M))
+    except (OSError, ValueError):
+        pass
+    return nomes
+
+
+def etapas_de(arq):
+    try:
+        d = yaml.safe_load(arq.read_text()) or {}
+    except Exception:
+        return None
+    env = ler_env(CFG / 'modelos.env')
+    out = []
+    for nome, c in (d.get('etapas') or {}).items():
+        if not isinstance(c, dict):
+            continue
+        motor = str(c.get('motor')).strip('"')
+        modelo, esforco, nivel = _resolve(motor, c.get('modelo'), c.get('esforco'), env)
+        troca = c.get('tipo') == 'assinatura' and c.get('capacidade') in CAPS_TROCA and motor in MOTORES
+        alerta = None
+        if c.get('capacidade') == 'mcp' and motor in MOTORES:
+            srv = c.get('mcp_servidor', 'metricool-inematds')
+            conta = contas_escolhidas()[motor]
+            if srv not in conectores(motor, conta):
+                alerta = f'conector {srv} sem login na conta {motor} {conta}: a etapa vai recusar sem publicar'
+        out.append({'etapa': nome, 'tipo': c.get('tipo'), 'motor': motor, 'modelo': modelo, 'esforco': esforco, 'nivel': nivel,
+                    'capacidade': c.get('capacidade'), 'trocavel': troca, 'alerta': alerta,
+                    'motivo': None if troca else ('API' if c.get('tipo') == 'api' else 'gera imagem' if c.get('capacidade') == 'imagem'
+                                                  else 'MCP: conector depende da conta' if c.get('capacidade') == 'mcp' else 'sem capacidade declarada')})
+    return out
+
+
+def gravar_etapas(arq, motor):
+    """Troca o motor das etapas permitidas, linha a linha (mantém comentários). Modelo fixo do outro motor
+    vira nível (gpt-6-luna/sonnet/haiku → MENOR; outro → EXECUTOR), para o ia_motor resolver no motor novo."""
+    info = {e['etapa']: e for e in (etapas_de(arq) or [])}
+    linhas = arq.read_text().splitlines(keepends=True)
+    mudou = []
+    for nome, ini, fim in _blocos_etapas(linhas):
+        e = info.get(nome)
+        if not e or not e['trocavel'] or e['motor'] == motor:
+            continue
+        nivel_novo = None
+        for k in range(ini + 1, fim):
+            if re.match(r'^    modelo:\s*(\S+)', linhas[k]):
+                atual = re.match(r'^    modelo:\s*(\S+)', linhas[k]).group(1).strip('"\'')
+                if atual not in NIVEIS_IA:
+                    nivel_novo = 'MENOR' if re.search(r'luna|sonnet|haiku|mini', atual) else 'EXECUTOR'
+                    linhas[k] = re.sub(r'(^    modelo:\s*)\S+', r'\g<1>' + nivel_novo, linhas[k])
+        for k in range(ini + 1, fim):
+            if re.match(r'^    motor:\s*\S+', linhas[k]):
+                linhas[k] = re.sub(r'(^    motor:\s*)\S+', r'\g<1>' + motor, linhas[k])
+            elif nivel_novo and re.match(r'^    esforco:\s*\S+', linhas[k]):
+                linhas[k] = re.sub(r'(^    esforco:\s*)\S+', r'\g<1>' + nivel_novo, linhas[k])
+        mudou.append(nome)
+    if mudou:
+        tmp = arq.with_suffix(arq.suffix + '.motor-troca.tmp')
+        tmp.write_text(''.join(linhas))
+        os.chmod(tmp, arq.stat().st_mode)
+        os.replace(tmp, arq)
+    return mudou
+
+
+def agendados():
+    esc = contas_escolhidas()
+    out = []
+    for a in AGENDADOS:
+        et = etapas_de(a['arquivo'])
+        mot = sorted({e['motor'] for e in (et or [])})
+        out.append({'id': a['id'], 'nome': a['nome'], 'timers': a.get('timers', []), 'cron': a.get('cron', []),
+                    'motor': mot[0] if len(mot) == 1 else ('misto' if mot else None),
+                    'trocavel': any(e['trocavel'] for e in (et or [])), 'etapas': et or [],
+                    'alertas': [e['etapa'] + ': ' + e['alerta'] for e in (et or []) if e.get('alerta')],
+                    'conta': {m: esc[m] for m in mot if m in esc}, 'arquivo': str(a['arquivo']).replace(str(HOME), '~')})
+    for f in AGENDADOS_FIXOS:
+        out.append({'id': f['id'], 'nome': f['nome'], 'timers': f.get('timers', []), 'cron': f.get('cron', []), 'motor': f['motor'],
+                    'trocavel': False, 'motivo': f['motivo'], 'conta': {f['motor']: esc[f['motor']]},
+                    'etapas': [{'etapa': '—', 'motor': f['motor'], 'modelo': f['modelo'], 'esforco': None, 'trocavel': False, 'motivo': f['motivo']}]})
+    return out
+
+
+def trocar_agendado(alvo, motor):
+    ids = [a['id'] for a in AGENDADOS] if alvo == 'agendados' else [alvo.split(':', 1)[1]]
+    mudou = []
+    for i in ids:
+        m = gravar_etapas(AG_POR_ID[i]['arquivo'], motor)
+        if m:
+            mudou.append(f"{i} ({', '.join(m)})")
+    return mudou
+
+
 def status():
     esc = contas_escolhidas()
     lista = []
@@ -218,7 +395,7 @@ def status():
                       'trocavel': s['tipo'] != 'fixo', 'motivo': s.get('motivo'),
                       'arquivo': str(s['arquivo']).replace(str(HOME), '~')})
     return {'servicos': lista, 'contas': {k: {'escolhida': esc[k], 'opcoes': list(CONTAS[k])} for k in MOTORES},
-            'motores': list(MOTORES), 'niveis': niveis()}
+            'motores': list(MOTORES), 'niveis': niveis(), 'agendados': agendados()}
 
 
 def trocar_motor(alvo, motor):
@@ -260,6 +437,8 @@ def main(a):
     reinicia = []
     if cmd == 'motor' and len(a) == 3 and (a[1] == 'todos' or a[1] in TROCAVEIS) and a[2] in MOTORES:
         res['mudou'], reinicia = trocar_motor(a[1], a[2])
+    elif cmd == 'motor' and len(a) == 3 and (a[1] == 'agendados' or (a[1].startswith('ag:') and a[1][3:] in AG_POR_ID)) and a[2] in MOTORES:
+        res['mudou'] = trocar_agendado(a[1], a[2])  # timers e cron leem o ia.yaml na próxima execução: sem reinício
     elif cmd == 'conta' and len(a) == 3 and a[1] in MOTORES and a[2] in CONTAS[a[1]]:
         reinicia = trocar_conta(a[1], a[2])
         res['conta'] = {a[1]: a[2]}
@@ -268,7 +447,7 @@ def main(a):
         reinicia = r1 + trocar_conta(a[1], a[2])
         res['conta'] = {a[1]: a[2]}
     else:
-        print('uso: motor-troca status | motor <' + '|'.join(TROCAVEIS) + '|todos> <claude|codex> | '
+        print('uso: motor-troca status | motor <' + '|'.join(TROCAVEIS) + '|todos|agendados|ag:<id>> <claude|codex> | '
               'conta <claude nei|inematds | codex nei|inematds|tec> | tudo <claude|codex> <conta>', file=sys.stderr)
         return 2
     res['reiniciando'], res['pulados'] = reiniciar(reinicia)

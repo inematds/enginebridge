@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.4.1 — 2026-12-02
+
+`motor-troca` cobre os **agendados** (cron e timers): 21 sistemas com `ia.yaml` mais 2 fixos no código, com plataforma, modelo e esforço resolvidos por etapa. `motor ag:<id>|agendados <claude|codex>` troca só etapas por assinatura de texto, agente e visão (imagem, API e MCP ficam fixos); modelo fixo do outro motor vira nível (luna/sonnet → MENOR, outro → EXECUTOR). Alerta quando a etapa MCP está numa conta sem login no conector. Testado contra cópias com o validador de cada projeto (ida e volta). O `continua` passou de serviço para agendado.
+
 ## v1.3.1 — 2026-12-02
 
 Novo `scripts/motor-troca`: mostra e troca o motor (Claude/Codex) de cada serviço (exb, v3, inemaccbot, Aventuras, continua) e a conta de cada plataforma, ou tudo de uma vez. Lista fechada, YAML editado por linha (mantém comentários), conta em uso lida do ambiente de cada processo, reinício destacado só do que precisa e serviço ocupado fica de fora. Usado pelo card EngineBridge do painel Jarvis (v3 3.48.25). Motor preferido passou a `claude`.
