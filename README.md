@@ -8,7 +8,7 @@
 
 Sua automação pode parar quando uma assinatura atinge a cota, mesmo tendo outra disponível. O EngineBridge é uma ferramenta local para escolher qual motor de IA atende cada etapa e usar uma alternativa declarada quando isso for permitido. Serve para quem mantém bots, scripts e rotinas com Claude Code e Codex. Você define perfis, modelos e esforço; o programa resolve a escolha sem consultar uma IA. Para executar textos, precisa de Python e dos programas autenticados pela assinatura.
 
-**Versão 1.4.1 — núcleo local funcional; integração com os sistemas reais ainda pendente.**
+**Versão 1.4.2 — núcleo local funcional; integração com os sistemas reais ainda pendente.**
 
 [Guia completo](https://inematds.github.io/enginebridge/guia/) · [Arquitetura](docs/ARQUITETURA.md) · [Plano de adoção](docs/ADOCAO.md) · [Referências e revisão Astra](docs/REFERENCIAS.md)
 
@@ -82,6 +82,28 @@ Uma sessão aberta não troca de conta sozinha. Feche e reabra cada uma na conta
 4. 🧠 Conferir na barra de status: `cc:nei` (ou `cc:inematds`).
 
 Não use `claude --continue` quando houver mais de uma sessão na mesma pasta: ele abre a conversa mais recente da pasta, que pode ser outra. Com o id, o `--resume` abre a certa; sem o id, mostra a lista para escolher.
+
+### Qual conta o vigia usa quando continua um trabalho
+
+O vigia `continua` (`~/projetos/wifi/continua`) retoma um trabalho registrado com `CONTINUAR.md` abrindo uma sessão nova do Claude pela assinatura. Ele usa a conta escolhida no `claude-conta` **na hora em que abre essa sessão**, e não a conta da sessão que registrou o trabalho: o registro não guarda a conta. Conferido no código em 17/12/2026.
+
+1. ⚙️ O vigia é um timer do systemd: cada rodada é um processo novo e lê o ambiente do systemd daquele momento. É ali que o `claude-conta` grava `CLAUDE_CONFIG_DIR` (conta inematds) ou apaga a variável (conta nei, pasta padrão `~/.claude`).
+2. ⚙️ A sessão nova sobe por `systemd-run --user`, que também lê o ambiente do systemd, e não o do terminal onde você trabalhava.
+3. ⚙️ O executor (`ia_motor.py`) remove chaves de API do ambiente, mas mantém `CLAUDE_CONFIG_DIR`; o controle de cota segue a mesma pasta de conta.
+
+Exemplo: você trabalhava na inematds, registrou o trabalho e depois rodou `claude-conta nei`. Quando o vigia chamar, a continuação roda na **nei**.
+
+- Uma retomada que já começou termina na conta em que começou.
+- O terminal onde você trabalhava segue na conta antiga até fechar.
+- O vigia não precisa de `--reinicia`: a próxima rodada já pega a troca.
+- Conta sem cota: trocar a escolha faz as próximas retomadas usarem a outra conta. Um trabalho pausado por cota reabre na conta escolhida quando voltar.
+
+```bash
+claude-conta                                        # conta escolhida e o que o systemd vê agora
+claude-conta nei                                    # próximas retomadas na nei
+claude-conta inematds                               # próximas retomadas na inematds
+python3 ~/projetos/wifi/continua/continua.py --status
+```
 
 **Pendente:** o cron e outros chamadores diretos do `claude` ainda não seguem a escolha. Próximo passo: todos lerem a conta ativa, e depois o EngineBridge passar a ter conta ativa e contas secundárias, usando a secundária quando a ativa bater na cota.
 

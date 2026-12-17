@@ -8,7 +8,7 @@
 
 Tu automatización puede detenerse cuando una suscripción alcanza su cuota, aunque haya otra disponible. EngineBridge es una herramienta local para elegir qué motor de IA atiende cada etapa y usar una alternativa declarada cuando esté permitido. Está pensada para quienes mantienen bots, scripts y rutinas con Claude Code y Codex. Tú defines los perfiles, modelos y esfuerzo; el programa resuelve la elección sin consultar a una IA. Para ejecutar textos, se necesitan Python y los programas autenticados mediante suscripción.
 
-**Versión 1.4.1 — núcleo local funcional; la integración con los sistemas reales aún está pendiente.**
+**Versión 1.4.2 — núcleo local funcional; la integración con los sistemas reales aún está pendiente.**
 
 [Guía completa](https://inematds.github.io/enginebridge/guia/es/) · [Arquitectura](docs/ARQUITETURA.md) · [Plan de adopción](docs/ADOCAO.md) · [Referencias y revisión de Astra](docs/REFERENCIAS.md)
 
@@ -84,6 +84,28 @@ Una sesión abierta no cambia de cuenta por sí sola. Cierra y vuelve a abrir ca
 4. 🧠 Comprobar en la barra de estado: `cc:nei` (o `cc:inematds`).
 
 No uses `claude --continue` cuando haya más de una sesión en la misma carpeta: abre la conversación más reciente de la carpeta, que puede ser otra. Con el id, `--resume` abre la correcta; sin el id, muestra la lista para elegir.
+
+### Qué cuenta usa el monitor cuando reanuda un trabajo
+
+El monitor `continua` (`~/projetos/wifi/continua`) reanuda un trabajo registrado con `CONTINUAR.md` abriendo una nueva sesión de Claude mediante la suscripción. Usa la cuenta seleccionada en `claude-conta` **en el momento de abrir esa sesión**, independientemente de la cuenta con la que se registró el trabajo. El registro no guarda la cuenta. Verificado en el código el 17/12/2026.
+
+1. ⚙️ El monitor es un temporizador de systemd. En cada ejecución se inicia un proceso nuevo que lee el entorno actual de systemd. Ahí es donde `claude-conta` establece `CLAUDE_CONFIG_DIR` (cuenta inematds) o elimina la variable (cuenta nei, directorio predeterminado `~/.claude`).
+2. ⚙️ La nueva sesión se inicia mediante `systemd-run --user`, que también lee el entorno de systemd, independientemente del entorno de la terminal en la que estabas trabajando.
+3. ⚙️ El ejecutor (`ia_motor.py`) elimina las claves de API del entorno y conserva `CLAUDE_CONFIG_DIR`. El control de cuota usa el mismo directorio de la cuenta.
+
+Si estabas trabajando con inematds, registraste el trabajo y luego ejecutaste `claude-conta nei`, el monitor reanudará el trabajo con la cuenta **nei**.
+
+- Un trabajo que ya se ha reanudado termina con la cuenta con la que se reanudó.
+- La terminal en la que estabas trabajando sigue usando la cuenta anterior hasta que la cierres.
+- El monitor detecta el cambio en la siguiente ejecución sin necesidad de `--reinicia`.
+- Si una cuenta agota su cuota, al seleccionar la otra cuenta, los próximos trabajos se reanudarán con ella. Un trabajo pausado por falta de cuota se reanudará con la cuenta seleccionada en ese momento.
+
+```bash
+claude-conta                                        # cuenta seleccionada y lo que systemd ve ahora
+claude-conta nei                                    # próximas reanudaciones con la cuenta nei
+claude-conta inematds                               # próximas reanudaciones con la cuenta inematds
+python3 ~/projetos/wifi/continua/continua.py --status
+```
 
 **Pendiente:** el cron y otros llamadores directos de `claude` todavía no siguen la elección. Próximo paso: que todos lean la cuenta activa y, después, que EngineBridge tenga una cuenta activa y cuentas secundarias, usando la secundaria cuando la activa alcance su cuota.
 

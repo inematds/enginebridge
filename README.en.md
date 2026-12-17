@@ -8,7 +8,7 @@
 
 Your automation can stop when a subscription reaches its quota, even if another one is available. EngineBridge is a local tool for choosing which AI engine handles each stage and using a declared alternative when allowed. It is for people who maintain bots, scripts, and routines with Claude Code and Codex. You define profiles, models, and effort; the program resolves the choice without consulting an AI. Running text requires Python and subscription-authenticated programs.
 
-**Version 1.4.1 — functional local core; integration with real systems is still pending.**
+**Version 1.4.2 — functional local core; integration with real systems is still pending.**
 
 [Complete guide](https://inematds.github.io/enginebridge/guia/en/) · [Architecture](docs/ARQUITETURA.md) (Portuguese) · [Adoption plan](docs/ADOCAO.md) (Portuguese) · [References and Astra review](docs/REFERENCIAS.md) (Portuguese)
 
@@ -82,6 +82,28 @@ An open session does not switch accounts by itself. Close and reopen each one un
 4. 🧠 Check the status bar: `cc:nei` (or `cc:inematds`).
 
 Do not use `claude --continue` when there is more than one session in the same folder: it opens the folder’s most recent conversation, which may be a different one. With the id, `--resume` opens the correct session; without the id, it shows the list to choose from.
+
+### Which account does the watcher use when it resumes a job?
+
+The `continua` watcher (`~/projetos/wifi/continua`) resumes a job registered with `CONTINUAR.md` by opening a new Claude session under the subscription. It uses the account selected in `claude-conta` **when it opens that session**. The job record does not store the account that registered it. Verified in the code on December 17, 2026.
+
+1. ⚙️ The watcher runs on a systemd timer. Each run starts a new process and reads the current systemd environment. `claude-conta` sets `CLAUDE_CONFIG_DIR` there for the inematds account and unsets it for the nei account, which uses the default directory `~/.claude`.
+2. ⚙️ The new session starts through `systemd-run --user`, which also reads its environment from systemd independently of the terminal where you were working.
+3. ⚙️ The executor (`ia_motor.py`) strips API keys from the environment and preserves `CLAUDE_CONFIG_DIR`. Quota tracking uses the same account directory.
+
+If you were working under inematds, registered the job, and then ran `claude-conta nei`, the watcher resumes the job under **nei**.
+
+- A job that has already resumed finishes under the account it resumed with.
+- Your existing terminal keeps using the old account until you close it.
+- The watcher's next run picks up the change automatically, without `--reinicia`.
+- If an account runs out of quota, selecting the other account makes subsequent jobs resume under that account. When a job paused due to quota resumes, it uses whichever account is selected at that time.
+
+```bash
+claude-conta                                        # selected account and what systemd sees now
+claude-conta nei                                    # resume subsequent jobs under nei
+claude-conta inematds                               # resume subsequent jobs under inematds
+python3 ~/projetos/wifi/continua/continua.py --status
+```
 
 **Pending:** cron jobs and other direct callers of `claude` do not follow the choice yet. Next step: have all of them read the active account, then let EngineBridge hold an active account and secondary accounts, using a secondary one when the active account hits its quota.
 

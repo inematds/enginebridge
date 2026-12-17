@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.4.2 — 2026-12-17
+
+Nova seção "Qual conta o vigia usa quando continua um trabalho" no guia e nos READMEs (PT/EN/ES): o `continua` usa a conta escolhida no `claude-conta` na hora em que abre a sessão nova (ambiente do systemd), não a conta de quem registrou. O `readme` de `i18n/en.json` e `i18n/es.json` voltou a acompanhar os READMEs (estava sem a parte de sessões abertas).
+
 ## v1.4.1 — 2026-12-02
 
 `motor-troca` cobre os **agendados** (cron e timers): 21 sistemas com `ia.yaml` mais 2 fixos no código, com plataforma, modelo e esforço resolvidos por etapa. `motor ag:<id>|agendados <claude|codex>` troca só etapas por assinatura de texto, agente e visão (imagem, API e MCP ficam fixos); modelo fixo do outro motor vira nível (luna/sonnet → MENOR, outro → EXECUTOR). Alerta quando a etapa MCP está numa conta sem login no conector. Testado contra cópias com o validador de cada projeto (ida e volta). O `continua` passou de serviço para agendado.
