@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.5.3 — 2026-12-18
+
+Nova etapa `zelador/revisar` (Codex no nível topo do modelos.env, Claude como alternativa, 600 s): revisor independente da fase 3 do zelador, que aprova ou barra o conserto feito por um agente Claude.
+
 ## v1.5.2 — 2026-12-18
 
 Cada etapa pode ter `timeout` próprio (1–1800 s), que vence o `global.timeout`. Nova etapa `zelador/grandeza` (nível topo, 900 s): a análise semanal de ordem de grandeza do zelador.

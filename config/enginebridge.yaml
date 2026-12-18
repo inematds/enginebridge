@@ -58,6 +58,13 @@ projetos:
       grandeza:
         nivel: topo
         timeout: 900
+      # Fase 3 do zelador: revisor independente do conserto feito por um agente Claude. Outro motor (Codex)
+      # para não ser quem escreveu; Claude como alternativa se o Codex estiver sem cota.
+      revisar:
+        motor: codex
+        nivel: topo
+        alternativa: claude
+        timeout: 600
   # Somente exemplos: ainda não integrados aos projetos reais.
   consumidor-python:
     etapas:
