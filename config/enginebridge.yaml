@@ -53,6 +53,11 @@ projetos:
     etapas:
       explicar:
         nivel: menor
+      # Análise semanal de ordem de grandeza de UM sistema (1 chamada por semana, cache por projeto).
+      # Sem ferramentas: o zelador junta a evidência antes e manda no pedido. Teto próprio de 15 min.
+      grandeza:
+        nivel: topo
+        timeout: 900
   # Somente exemplos: ainda não integrados aos projetos reais.
   consumidor-python:
     etapas:

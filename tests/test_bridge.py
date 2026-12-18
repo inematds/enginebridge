@@ -66,6 +66,15 @@ class BridgeTests(unittest.TestCase):
         with self.assertRaises(BridgeError):
             self.b.resolve('demonstracao', 'roteiro', motor='claude')
 
+    def test_stage_timeout_overrides_global(self):
+        self.cfg['projetos']['consumidor-python']['etapas']['roteiro']['timeout'] = 900
+        self.save()
+        self.assertTrue(all(r['timeout'] == 900 for r in self.resolved()['rotas']))
+        self.cfg['projetos']['consumidor-python']['etapas']['roteiro']['timeout'] = 5000
+        self.save()
+        with self.assertRaises(BridgeError):
+            self.resolved()
+
     def test_unknown_stage_and_profile_fail_closed(self):
         with self.assertRaises(BridgeError):
             self.b.resolve('unknown', 'script')

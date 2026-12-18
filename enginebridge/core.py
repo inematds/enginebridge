@@ -87,7 +87,7 @@ class Bridge:
             candidates.append(((profile or {}).get('motor', alt), profile))
         central = env_file(d.get('modelos_env', '~/.config/inema/modelos.env'))
         routes, excluded, seen = [], [], set()
-        timeout = global_cfg.get('timeout', 180)
+        timeout = step.get('timeout', global_cfg.get('timeout', 180))  # etapa longa pode ter teto próprio
         cooldown = global_cfg.get('cooldown', 300)
         if type(timeout) is not int or not 1 <= timeout <= 1800 or type(cooldown) is not int or not 1 <= cooldown <= 86400:
             raise BridgeError('Timeout 1–1800s e cooldown 1–86400s obrigatórios')

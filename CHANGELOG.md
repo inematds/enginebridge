@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.4.3 — 2026-12-18
+
+Cada etapa pode ter `timeout` próprio (1–1800 s), que vence o `global.timeout`. Nova etapa `zelador/grandeza` (nível topo, 900 s): a análise semanal de ordem de grandeza do zelador.
+
 ## v1.4.2 — 2026-12-17
 
 Nova seção "Qual conta o vigia usa quando continua um trabalho" no guia e nos READMEs (PT/EN/ES): o `continua` usa a conta escolhida no `claude-conta` na hora em que abre a sessão nova (ambiente do systemd), não a conta de quem registrou. O `readme` de `i18n/en.json` e `i18n/es.json` voltou a acompanhar os READMEs (estava sem a parte de sessões abertas).
