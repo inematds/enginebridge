@@ -1,6 +1,6 @@
 # Changelog
 
-## v1.4.3 — 2026-12-18
+## v1.5.2 — 2026-12-18
 
 Cada etapa pode ter `timeout` próprio (1–1800 s), que vence o `global.timeout`. Nova etapa `zelador/grandeza` (nível topo, 900 s): a análise semanal de ordem de grandeza do zelador.
 
