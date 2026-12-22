@@ -42,7 +42,7 @@ SERVICOS = [
     {'id': 'v3', 'nome': 'v3 (openpcbotv3)', 'tipo': 'yaml-raiz', 'arquivo': P / 'openpcbotv3/config/agentes-ia.yaml', 'reinicia': [], 'processo': 'openpcbotv3'},
     {'id': 'inemaccbot', 'nome': 'inemaccbot', 'tipo': 'env', 'chave': 'MOTOR_PADRAO', 'padrao': 'claude', 'arquivo': P / 'inemaccbot/.env', 'reinicia': ['inemaccbot'], 'processo': 'inemaccbot'},
     {'id': 'aventuras', 'nome': 'Aventuras (produção e classificação)', 'tipo': 'yaml-etapas', 'arquivo': P / 'aventurasinemavideo/auto/ia.yaml', 'reinicia': [], 'processo': 'aventuras-produz'},
-    {'id': 'traducao', 'nome': 'Tradução (inema-traduz)', 'tipo': 'fixo', 'chave': 'INEMA_TRADUCAO_MOTOR', 'arquivo': CFG / 'modelos.env', 'motivo': 'fixo pela regra do CLAUDE.md (Sonnet 5.5 da inematds)', 'reinicia': [], 'processo': None},
+    {'id': 'traducao', 'nome': 'Tradução (inema-traduz)', 'tipo': 'fixo', 'chave': 'INEMA_TRADUCAO_MOTOR', 'arquivo': CFG / 'modelos.env', 'motivo': 'fixo no modelos.env (INEMA_TRADUCAO_*)', 'reinicia': [], 'processo': None},
     {'id': 'remaster', 'nome': 'Remaster de imagens (Aventuras)', 'tipo': 'fixo', 'valor': 'codex', 'arquivo': P / 'aventurasinemavideo/motor/remaster_codex.py', 'motivo': 'sempre Codex (gera imagem)', 'reinicia': [], 'processo': None},
 ]
 POR_ID = {s['id']: s for s in SERVICOS}

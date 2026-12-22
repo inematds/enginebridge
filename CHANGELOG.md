@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.5.4 — 2026-12-22
+
+Opus 5.5 → Opus 5.6 no perfil `claude-alternativo`, no `modelos.example.env` e no exemplo do guia (PT/EN/ES). Os níveis (topo, executor, menor) continuam vindo do `modelos.env` central. `motor-troca`: o motivo da tradução fixa deixa de citar um modelo e aponta para `INEMA_TRADUCAO_*`.
+
 ## v1.5.3 — 2026-12-18
 
 Nova etapa `zelador/revisar` (Codex no nível topo do modelos.env, Claude como alternativa, 600 s): revisor independente da fase 3 do zelador, que aprova ou barra o conserto feito por um agente Claude.

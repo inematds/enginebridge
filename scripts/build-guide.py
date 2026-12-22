@@ -26,7 +26,7 @@ config='''perfis:
     esforco: medium
   claude-alternativo:
     motor: claude
-    modelo: claude-opus-5-5
+    modelo: claude-opus-5-6
     esforco: low
 projetos:
   demonstracao:
