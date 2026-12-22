@@ -236,8 +236,11 @@ AGENDADOS_FIXOS = [
     {'id': 'rede-inema', 'nome': 'Rede INEMA (agente)', 'timers': ['rede-inema-agente'], 'motor': 'claude', 'modelo': 'sonnet (REDE_MODELO)', 'motivo': 'fixo no código: rede-inema-pro/agente/avalia.mjs'},
     {'id': 'portal-novidades', 'nome': 'Portal: novidades e tradução', 'cron': ['gera-novidades.sh'], 'motor': 'claude', 'modelo': 'tradutor central (INEMA_TRADUCAO_MODELO)', 'motivo': 'usa o inema-traduz'},
 ]
+# Zelador: etapas no enginebridge.yaml (`nivel:`), não num ia.yaml. O motor segue o exb; só nível e esforço mudam aqui.
+ZELADOR = {'id': 'zelador', 'nome': 'Zelador', 'arquivo': P / 'enginebridge/config/enginebridge.yaml', 'timers': ['zelador-noite', 'zelador-pauta', 'zelador-conserto']}
 AG_POR_ID = {a['id']: a for a in AGENDADOS}
 NIVEIS_IA = ('SUPER', 'TOPO', 'EXECUTOR', 'MENOR')
+ESFORCOS_ETAPA = {'claude': ('low', 'medium', 'high', 'xhigh', 'max'), 'codex': ('low', 'medium', 'high', 'xhigh')}  # os do ia_motor.py
 
 
 def _blocos_etapas(linhas):
@@ -315,6 +318,10 @@ def etapas_de(arq):
                 alerta = f'conector {srv} sem login na conta {motor} {conta}: a etapa vai recusar sem publicar'
         out.append({'etapa': nome, 'tipo': c.get('tipo'), 'motor': motor, 'modelo': modelo, 'esforco': esforco, 'nivel': nivel,
                     'capacidade': c.get('capacidade'), 'trocavel': troca, 'alerta': alerta,
+                    'esforco_proprio': bool(nivel and c.get('esforco') not in (None, c.get('modelo'))),
+                    # O que o ajuste por etapa pode mudar: tudo, só nível e esforço (MCP: a conta do conector prende o motor; sem capacidade declarada, idem, e a capa fica de fora), ou nada.
+                    'ajuste': 'tudo' if troca else 'nivel' if c.get('tipo') == 'assinatura' and motor in MOTORES
+                              and (c.get('capacidade') == 'mcp' or (not c.get('capacidade') and nivel and nome != 'capa')) else None,
                     'motivo': None if troca else ('API' if c.get('tipo') == 'api' else 'gera imagem' if c.get('capacidade') == 'imagem'
                                                   else 'MCP: conector depende da conta' if c.get('capacidade') == 'mcp' else 'sem capacidade declarada')})
     return out
@@ -351,6 +358,85 @@ def gravar_etapas(arq, motor):
     return mudou
 
 
+def etapas_zelador():
+    try:
+        d = yaml.safe_load(ZELADOR['arquivo'].read_text()) or {}
+        etapas = d['projetos']['zelador']['etapas']
+    except Exception:
+        return None
+    env, geral = ler_env(CFG / 'modelos.env'), d['global']
+    out = []
+    for nome, c in etapas.items():
+        motor, nivel = c.get('motor') or geral['motor_preferido'], str(c.get('nivel') or geral.get('nivel_padrao', 'executor')).upper()
+        modelo, esforco, _ = _resolve(motor, nivel, c.get('esforco'), env)
+        out.append({'etapa': nome, 'tipo': 'assinatura', 'motor': motor, 'modelo': modelo, 'esforco': esforco, 'nivel': nivel,
+                    'capacidade': 'texto', 'trocavel': False, 'alerta': None, 'esforco_proprio': bool(c.get('esforco')), 'ajuste': 'nivel',
+                    'motivo': 'revisor: motor diferente de quem escreveu' if c.get('motor') else 'segue o motor do exb'})
+    return out
+
+
+def _por_chave(linhas, ini, fim, rec, chave, valor):
+    """Troca `chave:` dentro do bloco (mantém comentário); sem a linha, cria; valor None apaga. Devolve o novo fim."""
+    for k in range(ini + 1, fim):
+        m = re.match(rf'^{rec}{chave}:\s*(\S+)', linhas[k])
+        if m:
+            if valor is None:
+                del linhas[k]
+                return fim - 1
+            if m.group(1).strip('"\'') != valor:
+                linhas[k] = re.sub(rf'(^{rec}{chave}:\s*)\S+', r'\g<1>' + valor, linhas[k])
+            return fim
+    if valor is not None:
+        linhas.insert(ini + 1, f'{rec}{chave}: {valor}\n')
+        return fim + 1
+    return fim
+
+
+def ajustar_etapa(alvo, etapa, motor, nivel, esforco):
+    """Nível e esforço (e motor, quando pode) de UMA etapa. esforco 'nivel' = segue o do nível. As outras ficam iguais."""
+    zel = alvo == 'zelador'
+    a = ZELADOR if zel else AG_POR_ID[alvo]
+    ler = etapas_zelador if zel else (lambda: etapas_de(a['arquivo']))
+    antes = {e['etapa']: e for e in (ler() or [])}
+    e = antes.get(etapa)
+    if not e or not e['ajuste']:
+        raise SystemExit(f'{alvo}/{etapa}: etapa inexistente ou fixa' + (f" ({e['motivo']})" if e else ''))
+    if motor != e['motor'] and e['ajuste'] != 'tudo':
+        raise SystemExit(f"{alvo}/{etapa}: o motor é fixo ({e['motivo']})")
+    if esforco != 'nivel' and esforco not in (('low', 'medium', 'high') if zel else ESFORCOS_ETAPA[motor]):
+        raise SystemExit(f'esforço {esforco} não vale para {alvo} no {motor}')
+    original = a['arquivo'].read_text()
+    linhas = original.splitlines(keepends=True)
+    if zel:
+        ini = next(i for i, l in enumerate(linhas) if re.match(r'^  zelador:\s*$', l))
+        fim_z = next((i for i in range(ini + 1, len(linhas)) if re.match(r'^ {0,2}[^\s#]', linhas[i])), len(linhas))
+        ini = next(i for i in range(ini, fim_z) if re.match(rf'^      {re.escape(etapa)}:\s*$', linhas[i]))
+        fim = next((i for i in range(ini + 1, fim_z) if re.match(r'^ {0,6}[^\s#]', linhas[i])), fim_z)
+        fim = _por_chave(linhas, ini, fim, ' ' * 8, 'nivel', nivel.lower())
+        _por_chave(linhas, ini, fim, ' ' * 8, 'esforco', None if esforco == 'nivel' else esforco)
+    else:
+        ini, fim = next((i, f) for n, i, f in _blocos_etapas(linhas) if n == etapa)
+        fim = _por_chave(linhas, ini, fim, ' ' * 4, 'motor', motor)
+        fim = _por_chave(linhas, ini, fim, ' ' * 4, 'modelo', nivel)
+        _por_chave(linhas, ini, fim, ' ' * 4, 'esforco', nivel if esforco == 'nivel' else esforco)
+    novo = ''.join(linhas)
+    if novo == original:
+        return []
+    def gravar(txt):
+        tmp = a['arquivo'].with_suffix(a['arquivo'].suffix + '.motor-troca.tmp')
+        tmp.write_text(txt)
+        os.chmod(tmp, a['arquivo'].stat().st_mode)
+        os.replace(tmp, a['arquivo'])
+    gravar(novo)
+    # Confere relendo: a etapa pedida mudou como pedido e nenhuma outra mexeu; senão volta.
+    depois = {x['etapa']: x for x in (ler() or [])}
+    d = depois.get(etapa) or {}
+    if (d.get('motor'), d.get('nivel')) != (motor, nivel) or any(depois.get(k) != v for k, v in antes.items() if k != etapa) or len(depois) != len(antes):
+        gravar(original)
+        raise SystemExit(f'{alvo}/{etapa}: a troca não ficou como pedida; arquivo restaurado')
+    return [f"{alvo}/{etapa}: {d['motor']} {nivel} ({d['modelo']}{' ' + d['esforco'] if d['esforco'] else ''})"]
+
+
 def agendados():
     esc = contas_escolhidas()
     out = []
@@ -362,6 +448,10 @@ def agendados():
                     'trocavel': any(e['trocavel'] for e in (et or [])), 'etapas': et or [],
                     'alertas': [e['etapa'] + ': ' + e['alerta'] for e in (et or []) if e.get('alerta')],
                     'conta': {m: esc[m] for m in mot if m in esc}, 'arquivo': str(a['arquivo']).replace(str(HOME), '~')})
+    ez = etapas_zelador() or []
+    out.append({'id': 'zelador', 'nome': ZELADOR['nome'], 'timers': ZELADOR['timers'], 'cron': [], 'motor': (lambda m: m[0] if len(m) == 1 else 'misto' if m else None)(sorted({e['motor'] for e in ez})),
+                'trocavel': False, 'motivo': 'segue o motor do exb', 'etapas': ez, 'alertas': [], 'conta': {m: esc[m] for m in sorted({e['motor'] for e in ez}) if m in esc},
+                'arquivo': str(ZELADOR['arquivo']).replace(str(HOME), '~')})
     for f in AGENDADOS_FIXOS:
         out.append({'id': f['id'], 'nome': f['nome'], 'timers': f.get('timers', []), 'cron': f.get('cron', []), 'motor': f['motor'],
                     'trocavel': False, 'motivo': f['motivo'], 'conta': {f['motor']: esc[f['motor']]},
@@ -439,6 +529,8 @@ def main(a):
         res['mudou'], reinicia = trocar_motor(a[1], a[2])
     elif cmd == 'motor' and len(a) == 3 and (a[1] == 'agendados' or (a[1].startswith('ag:') and a[1][3:] in AG_POR_ID)) and a[2] in MOTORES:
         res['mudou'] = trocar_agendado(a[1], a[2])  # timers e cron leem o ia.yaml na próxima execução: sem reinício
+    elif cmd == 'etapa' and len(a) == 6 and a[1].startswith('ag:') and (a[1] == 'ag:zelador' or a[1][3:] in AG_POR_ID) and a[3] in MOTORES and a[4] in NIVEIS_IA:
+        res['etapa'] = ajustar_etapa(a[1][3:], a[2], a[3], a[4], a[5])  # vale na próxima execução: sem reinício
     elif cmd == 'conta' and len(a) == 3 and a[1] in MOTORES and a[2] in CONTAS[a[1]]:
         reinicia = trocar_conta(a[1], a[2])
         res['conta'] = {a[1]: a[2]}
@@ -448,6 +540,7 @@ def main(a):
         res['conta'] = {a[1]: a[2]}
     else:
         print('uso: motor-troca status | motor <' + '|'.join(TROCAVEIS) + '|todos|agendados|ag:<id>> <claude|codex> | '
+              'etapa ag:<id> <etapa> <claude|codex> <SUPER|TOPO|EXECUTOR|MENOR> <esforço|nivel> | '
               'conta <claude nei|inematds | codex nei|inematds|tec> | tudo <claude|codex> <conta>', file=sys.stderr)
         return 2
     res['reiniciando'], res['pulados'] = reiniciar(reinicia)

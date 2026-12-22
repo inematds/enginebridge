@@ -89,6 +89,9 @@ class Bridge:
         routes, excluded, seen = [], [], set()
         timeout = step.get('timeout', global_cfg.get('timeout', 180))  # etapa longa pode ter teto próprio
         cooldown = global_cfg.get('cooldown', 300)
+        step_effort = step.get('esforco')  # ajuste de uma etapa só; vence o esforço do nível, perde para o perfil
+        if step_effort not in (None, 'low', 'medium', 'high'):
+            raise BridgeError('Esforço da etapa: low, medium ou high (os que Claude e Codex aceitam)')
         if type(timeout) is not int or not 1 <= timeout <= 1800 or type(cooldown) is not int or not 1 <= cooldown <= 86400:
             raise BridgeError('Timeout 1–1800s e cooldown 1–86400s obrigatórios')
         for engine, profile in candidates:
@@ -100,6 +103,8 @@ class Bridge:
                 excluded.append({'motor': engine, 'motivo': 'desabilitado ou adaptador não autorizado/implementado'})
                 continue
             values = dict(cfg.get('niveis', {}).get(level, {}))
+            if step_effort:
+                values['esforco'] = step_effort
             values.update({k: v for k, v in (profile or {}).items() if k in {'modelo', 'esforco'}})
             key = f'INEMA_{engine.upper()}_{level.upper()}'
             model = values.get('modelo', central.get(key))

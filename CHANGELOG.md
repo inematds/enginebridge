@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.6.4 — 2026-12-22
+
+Ajuste de **uma etapa só**: `motor-troca etapa ag:<sistema> <etapa> <motor> <nível> <esforço|nivel>` muda só a etapa pedida, relê o arquivo e desfaz se algo mais mudou. O Zelador entra na lista de agendados (nível e esforço; o motor segue o exb). `enginebridge.yaml`: a etapa aceita `esforco: low|medium|high`, que vence o esforço do nível. O painel do v3 usa isso no bloco "Por sistema e etapa".
+
 ## v1.5.4 — 2026-12-22
 
 Opus 5.5 → Opus 5.6 no perfil `claude-alternativo`, no `modelos.example.env` e no exemplo do guia (PT/EN/ES). Os níveis (topo, executor, menor) continuam vindo do `modelos.env` central. `motor-troca`: o motivo da tradução fixa deixa de citar um modelo e aponta para `INEMA_TRADUCAO_*`.

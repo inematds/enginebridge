@@ -66,6 +66,16 @@ class BridgeTests(unittest.TestCase):
         with self.assertRaises(BridgeError):
             self.b.resolve('demonstracao', 'roteiro', motor='claude')
 
+    def test_stage_effort_overrides_level(self):
+        step = self.cfg['projetos']['consumidor-python']['etapas']['roteiro']
+        step['esforco'] = 'high'
+        self.save()
+        self.assertEqual({r['esforco'] for r in self.resolved()['rotas']}, {'high'})
+        step['esforco'] = 'xhigh'
+        self.save()
+        with self.assertRaises(BridgeError):
+            self.resolved()
+
     def test_stage_timeout_overrides_global(self):
         self.cfg['projetos']['consumidor-python']['etapas']['roteiro']['timeout'] = 900
         self.save()
