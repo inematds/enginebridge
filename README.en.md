@@ -35,6 +35,35 @@ python3 -m enginebridge --state .state/demo.sqlite status
 
 The simulation produces a quota rejection in Codex, records a temporary suspension in SQLite, and delivers the same request to the mock Claude executor. The `simulado` field distinguishes this output from a real run. It does not modify services, check balances, or call models.
 
+## How much it costs
+
+The guide and the kit are free. To generate text, you need a Claude Code or Codex subscription; to switch from one to the other, you need both. The kit does not use an API key or charge per use. Check the price on each one's official website.
+
+- **🧠 AI:** Claude Code or Codex responds to the text you send with the run command. Each real request uses up the limit of the chosen subscription.
+- **⚙️ Software, no AI:** Choosing the engine, simulating the switch, checking the status, and blocking an account. Everything runs in Python on your computer, without calling an AI.
+- **🔌 External service:** No model API is used. The optional Claude usage check accesses the internet, but it only reads the quota and does not call a model.
+
+## What’s in the kit
+
+This kit helps you define which AI handles each stage of your automation and use the alternative you declared when a subscription reaches its quota. Here’s what you get:
+
+**The main parts**
+
+- **[Engine selector](enginebridge/core.py)**: shows which AI, model, and effort each stage will use, without calling any AI or checking the remaining quota.
+- **[Text runner](enginebridge/adapters.py)**: sends the request to Claude Code or Codex through the subscription and returns text only, with the AI's tools turned off.
+- **[Per-account quota control](enginebridge/state.py)**: keeps track of which accounts are suspended and lets one job through at a time on each.
+- **[Terminal commands](enginebridge/cli.py)**: simulate a quota shortage, change the preferred engine, and suspend or release an account.
+- **[Rules file](config/enginebridge.yaml)**: brings together engines, profiles, projects, stages, and alternatives in a file you edit.
+- **[Tier template](config/modelos.example.env)**: provides an example with the model and effort of the executor tier for Claude and Codex.
+
+**What's included**
+
+- **[Claude account switcher](scripts/claude-conta)**: switches between two accounts and shows login, usage, and open sessions; the names are hardcoded and need adapting, on Linux.
+- **[Per-service switching panel](scripts/motor-troca)**: shows and switches the engine and account for each service; the list is the one for INEMA's systems and serves as a template to adapt.
+- **[Usage examples](examples/)**: show how a Python program and a terminal script look up the choice, without calling an AI.
+- **[Automated tests](tests/test_bridge.py)**: check selection, quota-based switching, blocks, and errors with dummy programs, without using up a subscription.
+- **[Supporting documents](docs/)**: explain the architecture, the plan for adopting it gradually, and future ideas that aren't ready yet.
+
 ## Prepare accounts on a new machine
 
 Install Claude Code and Codex, authenticate through your subscriptions in the terminal, and set `binario` in the YAML. Never use an API key. The optional `conta_env` field points to a data file with the account folder: `CODEX_HOME=/path` for Codex and `CLAUDE_CONFIG_DIR=/path` for Claude. Without the variable, each program uses its default folder. Quota follows the account: each folder gets its own pool (`claude-principal:claude-inematds`), and blocking the base pool suspends every account of that engine.

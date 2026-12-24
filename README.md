@@ -35,6 +35,35 @@ python3 -m enginebridge --state .state/demo.sqlite status
 
 A simulação produz uma rejeição de cota no Codex, registra uma suspensão temporária no SQLite e entrega o mesmo pedido ao executor fictício Claude. O campo `simulado` diferencia essa saída de uma execução real. Não altera serviços, não consulta saldo e não chama modelos.
 
+## Quanto custa
+
+O guia e o kit são gratuitos. Para gerar textos, você precisa ter assinatura do Claude Code ou do Codex; para trocar de um para o outro, precisa das duas. O kit não usa chave de API nem cobra por uso. Confira o preço no site oficial de cada uma.
+
+- **🧠 IA:** Claude Code ou Codex responde ao texto que você envia com o comando run. Cada pedido real gasta o limite da assinatura escolhida.
+- **⚙️ Programa, sem IA:** Escolher o motor, simular a troca, ver o estado e bloquear uma conta. Tudo roda em Python no seu computador, sem chamar IA.
+- **🔌 Serviço externo:** Nenhuma API de modelo é usada. A consulta opcional de uso do Claude acessa a internet, mas só lê a cota e não chama modelo.
+
+## O que vem no kit
+
+Este kit serve para definir qual IA atende cada etapa da sua automação e usar a alternativa que você declarou quando a cota de uma assinatura acaba. Para isso, você recebe:
+
+**As peças principais**
+
+- **[Seletor de motor](enginebridge/core.py)**: mostra qual IA, modelo e esforço cada etapa vai usar, sem chamar nenhuma IA nem conferir o saldo.
+- **[Executor de textos](enginebridge/adapters.py)**: envia o pedido ao Claude Code ou ao Codex pela assinatura e devolve só texto, com as ferramentas da IA desligadas.
+- **[Controle de cota por conta](enginebridge/state.py)**: guarda quais contas estão suspensas e deixa passar um trabalho por vez em cada uma.
+- **[Comandos do terminal](enginebridge/cli.py)**: simula uma falta de cota, muda o motor preferido e suspende ou libera uma conta.
+- **[Ficha de regras](config/enginebridge.yaml)**: reúne motores, perfis, projetos, etapas e alternativas num arquivo que você edita.
+- **[Modelo de níveis](config/modelos.example.env)**: traz um exemplo com o modelo e o esforço do nível executor para o Claude e o Codex.
+
+**O que vem junto**
+
+- **[Troca de conta do Claude](scripts/claude-conta)**: alterna entre duas contas e mostra login, uso e sessões abertas; os nomes são fixos e pedem adaptação, no Linux.
+- **[Painel de troca por serviço](scripts/motor-troca)**: mostra e troca motor e conta de cada serviço; a lista é a dos sistemas do INEMA e serve de modelo para adaptar.
+- **[Exemplos de uso](examples/)**: mostram como um programa em Python e um script de terminal consultam a escolha, sem chamar IA.
+- **[Testes automáticos](tests/test_bridge.py)**: conferem escolha, troca por cota, bloqueios e erros com programas fictícios, sem gastar assinatura.
+- **[Documentos de apoio](docs/)**: explicam a arquitetura, o plano para adotar aos poucos e as ideias futuras, ainda não prontas.
+
 ## Preparar contas em uma máquina nova
 
 Instale Claude Code e Codex, autentique pela assinatura no terminal e ajuste `binario` no YAML. Nunca use uma chave de API. O campo opcional `conta_env` aponta para um arquivo de dados com a pasta da conta: `CODEX_HOME=/caminho` no Codex e `CLAUDE_CONFIG_DIR=/caminho` no Claude. Sem a variável, vale a pasta padrão de cada programa. A cota segue a conta: cada pasta ganha seu próprio pool (`claude-principal:claude-inematds`), e bloquear o pool base suspende todas as contas daquele motor.
