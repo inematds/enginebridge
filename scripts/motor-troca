@@ -476,7 +476,7 @@ def status():
         motor = ler_motor(s)
         uso = em_uso(s['processo']) if s['processo'] else None
         conta = uso.get(motor) if uso and motor in MOTORES else None
-        if s['id'] == 'traducao':
+        if s['id'] == 'traducao' and motor == 'claude':  # no Codex segue a escolha geral (24/12/2026)
             conta = 'inematds' if '.claude-inematds' in ler_env(CFG / 'modelos.env').get('INEMA_TRADUCAO_CLAUDE_DIR', '') else 'nei'
         elif conta is None and motor in MOTORES:
             conta = esc[motor]  # sem processo próprio: usa a escolha geral na próxima chamada
