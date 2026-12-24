@@ -3,6 +3,7 @@ import json
 import os
 import signal
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -34,6 +35,18 @@ def command(route):
     if route['esforco']:
         args += ['--effort', route['esforco']]
     return args
+
+
+def anota_consumo(saida, modelo, home, quem):
+    """Consumo do codex efêmero para o painel do v3 (wifi/gasto-tokens). Sem o anotador na máquina, não faz nada."""
+    try:
+        pasta = os.path.expanduser('~/projetos/wifi/gasto-tokens')
+        if pasta not in sys.path:
+            sys.path.append(pasta)
+        from anota_codex import anotar
+        anotar(saida, modelo, home, quem)
+    except Exception:
+        pass
 
 
 def parse_output(engine, raw, returncode):
@@ -101,6 +114,9 @@ def run_text(route, prompt):
                 if output.tell() > 8_000_000:
                     return {'status': 'saida-excessiva'}
                 output.seek(0)
-                return parse_output(route['motor'], output.read().decode('utf-8', errors='replace'), proc.returncode)
+                raw = output.read().decode('utf-8', errors='replace')
+                if route['motor'] == 'codex':
+                    anota_consumo(raw, route['modelo'], route.get('conta_home'), 'exb')
+                return parse_output(route['motor'], raw, proc.returncode)
         except OSError:
             return {'status': 'erro-local'}
