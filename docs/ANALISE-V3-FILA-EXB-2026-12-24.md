@@ -6,8 +6,8 @@
 
 | Proposta | O que ficou |
 |---|---|
-| A | Com reserva configurada, ela assume. Sem reserva, o v3 avisa uma vez e guarda o pedido de produção até a cota voltar; pergunta curta responde que está sem cota |
-| B | Um nome por conta; suspender pelo exb segura o v3 e os robôs. O resumo de conversas do v3 entrou na trava. Falta o inemaccbot |
+| A | Com reserva configurada, ela assume. Sem reserva, o v3 avisa uma vez e guarda o pedido até a cota voltar; só pergunta curta, situação e resposta solta não ficam guardadas (3.53.49) |
+| B | Um nome por conta; suspender pelo exb segura o v3 e os robôs. O resumo de conversas do v3 entrou na trava, e o inemaccbot também: sem cota, o trabalho dele espera (0.40.17) |
 | C | O motivo do Codex vem da saída certa. A recusa de cota grava a trava por 1 hora; falta conferir com uma recusa real |
 
 **Fontes:** código dos três projetos, bancos do v3 e do inemaccbot (só leitura), tabela de cota do exb, `FALHAS.md` dos três e as análises de 18/12 e 22/12. "30 dias" vai de 24/11 a 24/12.
