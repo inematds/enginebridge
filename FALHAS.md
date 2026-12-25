@@ -1,5 +1,6 @@
 | data | o que quebrou | menor correção | prompt ou infra |
 |---|---|---|---|
+| 2026-12-24 | recusa de cota real do Codex (`turn.failed` só com `message`, sem `code`) virava `erro-incerto`: sem reserva, sem trava, sem motivo; o zelador perdeu 2 consertos prontos | reconhecer as duas mensagens reais no evento de falha (apóstrofo curvo ou reto) e levar o motivo ao erro | infra |
 | 2026-12-02 | `build-guide.py` regrava README.en/es a partir do i18n e apagaria a seção "contas com sessões abertas" (v1.2.1), que só existia nos READMEs | não rodar o build sem antes levar ao i18n o que está só no README; aqui o README foi restaurado e editado à mão | prompt |
 | 2026-12-02 | Testes quebraram depois do `prefer claude` (liam o motor_preferido ao vivo do yaml) | setUp fixa motor_preferido codex | infra |
 | 2026-11-21 | `claude-conta nei` não valia num terminal que herdou `CLAUDE_CONFIG_DIR` da inematds do systemd (sem a marca CLAUDE_CONTA_AUTO, contava como escolha manual) | systemd recebe também `CLAUDE_CONTA_AUTO` junto com a pasta | infra |
