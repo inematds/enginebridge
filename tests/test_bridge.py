@@ -301,6 +301,22 @@ class BridgeTests(unittest.TestCase):
         prefix = json.dumps({'type': 'item.completed', 'item': {'type': 'agent_message', 'text': 'partial'}})
         self.assertEqual(parse_output('codex', prefix + '\n' + data, 1)['status'], 'erro-incerto')
 
+    def test_real_codex_refusals_are_quota(self):
+        # Real `codex exec --json` output, 24/12/2026 (two accounts): no `code`, only `message`; curly apostrophe.
+        for msg in ('You\u2019ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit '
+                    'https://chatgpt.com/settings/usage to purchase more credits or try again at Dec 25th, 2026 3:24 AM.',
+                    'Your workspace is out of credits. Add credits to continue.'):
+            raw = '\n'.join(json.dumps(e) for e in ({'type': 'thread.started', 'thread_id': 't'}, {'type': 'turn.started'},
+                                                    {'type': 'error', 'message': msg}, {'type': 'turn.failed', 'error': {'message': msg}}))
+            r = parse_output('codex', raw, 1)
+            self.assertEqual((r['status'], r['sem_execucao']), ('quota', True), msg)
+            said = json.dumps({'type': 'item.completed', 'item': {'type': 'agent_message', 'text': msg}})
+            self.assertEqual(parse_output('codex', said + '\n' + json.dumps({'type': 'turn.completed'}), 0)['status'], 'ok')
+            self.assertEqual(parse_output('codex', said + '\n' + raw, 1)['status'], 'erro-incerto')
+        other = parse_output('codex', json.dumps({'type': 'turn.failed', 'error': {'message': 'stream disconnected'}}), 1)
+        self.assertEqual((other['status'], other['motivo']), ('erro-incerto', 'stream disconnected'))
+        self.assertNotIn('sem_execucao', other)
+
     def test_real_claude_weekly_limit_is_quota(self):
         # Real Claude Code rejection, 16/11/2026 (r7ex critic); account ids removed.
         real = json.dumps({'type': 'result', 'subtype': 'success', 'is_error': True, 'api_error_status': 429,

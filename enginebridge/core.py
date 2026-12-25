@@ -189,7 +189,8 @@ class Bridge:
                 if code in {'quota', 'rate_limit'} and result.get('sem_execucao') is True:
                     state.cooldown(route['quota_pool'], snapshot['cooldown'])
                     continue
-                raise BridgeError(f'Execução interrompida ({code}); resultado incerto ou erro local, sem repetição automática')
+                why = f": {result['motivo']}" if result.get('motivo') else ''
+                raise BridgeError(f'Execução interrompida ({code}{why}); resultado incerto ou erro local, sem repetição automática')
             finally:
                 state.release(route['quota_pool'], owner)
         raise BridgeError('Rotas esgotadas ou suspensas; aguarde ou ajuste a política')

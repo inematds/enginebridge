@@ -1,6 +1,7 @@
 """Subscription CLIs only. No SDK, HTTP endpoint or API-key discovery."""
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -49,6 +50,11 @@ def anota_consumo(saida, modelo, home, quem):
         pass
 
 
+# Real `codex exec --json` refusals (24/12/2026) carry only `message`, no `code`. Read from the failure event only,
+# never from model text. Curly or straight apostrophe.
+CODEX_QUOTA = re.compile(r"^\s*(?:you['\u2019]ve hit your (?:usage|[\w-]+) limit|your workspace is out of credits)", re.I)
+
+
 def parse_output(engine, raw, returncode):
     try:
         if engine == 'claude':
@@ -84,9 +90,13 @@ def parse_output(engine, raw, returncode):
                 return {'status': 'ferramenta-inesperada'}
             if returncode == 0 and completed and failure is None:
                 return {'status': 'ok', 'texto': '\n'.join(texts)}
-            code = failure.get('code') if isinstance(failure, dict) else None
-            if code in {'usage_limit_reached', 'rate_limit_exceeded'} and not texts and not completed:
-                return {'status': 'quota' if code == 'usage_limit_reached' else 'rate_limit', 'sem_execucao': True}
+            if isinstance(failure, dict) and not texts and not completed:
+                code, message = failure.get('code'), str(failure.get('message') or '')
+                if code == 'usage_limit_reached' or CODEX_QUOTA.match(message):
+                    return {'status': 'quota', 'sem_execucao': True, 'motivo': message[:300]}
+                if code == 'rate_limit_exceeded':
+                    return {'status': 'rate_limit', 'sem_execucao': True, 'motivo': message[:300]}
+                return {'status': 'erro-incerto', 'motivo': message[:300]}
     except (ValueError, AttributeError, TypeError):
         pass
     # Human error messages are deliberately not classified by substring.
