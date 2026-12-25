@@ -52,7 +52,7 @@ def anota_consumo(saida, modelo, home, quem):
 
 # Real `codex exec --json` refusals (24/12/2026) carry only `message`, no `code`. Read from the failure event only,
 # never from model text. Curly or straight apostrophe.
-CODEX_QUOTA = re.compile(r"^\s*(?:you['\u2019]ve hit your (?:usage|[\w-]+) limit|your workspace is out of credits)", re.I)
+CODEX_QUOTA = re.compile(r"^\s*(?:you['\u2019]ve hit your (?:usage|weekly|daily|\d+-hour) limit|your workspace is out of credits)", re.I)
 
 
 def parse_output(engine, raw, returncode):
@@ -75,7 +75,7 @@ def parse_output(engine, raw, returncode):
         else:
             events = [json.loads(line) for line in raw.splitlines() if line.strip()]
             texts, completed, effect = [], False, False
-            failure = None
+            failure = last_error = None
             for event in events:
                 item = event.get('item', {})
                 if item.get('type') in {'command_execution', 'mcp_tool_call', 'file_change', 'web_search'}:
@@ -86,10 +86,13 @@ def parse_output(engine, raw, returncode):
                     completed = True
                 if event.get('type') == 'turn.failed':
                     failure = event.get('error', {})
+                if event.get('type') == 'error':
+                    last_error = {'message': event.get('message')}
             if effect:
                 return {'status': 'ferramenta-inesperada'}
             if returncode == 0 and completed and failure is None:
                 return {'status': 'ok', 'texto': '\n'.join(texts)}
+            failure = failure or last_error  # a refusal may stop at `error`, with no turn.failed
             if isinstance(failure, dict) and not texts and not completed:
                 code, message = failure.get('code'), str(failure.get('message') or '')
                 if code == 'usage_limit_reached' or CODEX_QUOTA.match(message):

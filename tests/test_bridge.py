@@ -313,6 +313,13 @@ class BridgeTests(unittest.TestCase):
             said = json.dumps({'type': 'item.completed', 'item': {'type': 'agent_message', 'text': msg}})
             self.assertEqual(parse_output('codex', said + '\n' + json.dumps({'type': 'turn.completed'}), 0)['status'], 'ok')
             self.assertEqual(parse_output('codex', said + '\n' + raw, 1)['status'], 'erro-incerto')
+        only_error = json.dumps({'type': 'error', 'message': "You've hit your weekly limit."})
+        self.assertEqual(parse_output('codex', only_error, 1)['status'], 'quota')
+        prose = json.dumps({'type': 'turn.failed', 'error': {'message': "You've hit your context limit"}})
+        self.assertEqual(parse_output('codex', prose, 1)['status'], 'erro-incerto')
+        warned = only_error + '\n' + json.dumps({'type': 'item.completed', 'item': {'type': 'agent_message', 'text': 'oi'}}) + \
+            '\n' + json.dumps({'type': 'turn.completed'})
+        self.assertEqual(parse_output('codex', warned, 0)['status'], 'ok')
         other = parse_output('codex', json.dumps({'type': 'turn.failed', 'error': {'message': 'stream disconnected'}}), 1)
         self.assertEqual((other['status'], other['motivo']), ('erro-incerto', 'stream disconnected'))
         self.assertNotIn('sem_execucao', other)
