@@ -36,9 +36,10 @@ def account(engine, cfg):
     return env_file(cfg['conta_env']).get(ACCOUNT_VAR.get(engine, '')) or None
 
 
-def account_pool(base, home):
-    """Quota follows the account: two logins of the same engine never share a cooldown."""
-    return base if not home else base + ':' + Path(home).name.lstrip('.')
+def quota_key(engine, home=None):
+    """Quota follows the account. Same key used by openpcbotv3 (src/fila/cota.ts) and ia_motor.py: one lock for all."""
+    folder = Path(home or '~/.' + engine).expanduser()
+    return engine + ':' + str(folder.resolve() if engine == 'codex' else folder)
 
 
 class Bridge:
@@ -118,7 +119,7 @@ class Bridge:
             if not isinstance(pool, str) or not pool:
                 raise BridgeError('quota_pool explícito obrigatório; modelos da mesma conta compartilham cota')
             home = account(engine, cfg)
-            route = {'motor': engine, 'tipo': 'assinatura', 'modelo': model, 'esforco': effort, 'quota_pool': account_pool(pool, home),
+            route = {'motor': engine, 'tipo': 'assinatura', 'modelo': model, 'esforco': effort, 'quota_pool': quota_key(engine, home),
                      'quota_pool_base': pool, 'timeout': timeout, 'binario': str(Path(cfg.get('binario', engine)).expanduser()),
                      'conta_env': cfg.get('conta_env'), 'conta_home': home}
             identity = (engine, model, effort, route['quota_pool'])
@@ -131,6 +132,25 @@ class Bridge:
         return {'version': 1, 'policy_hash': hashlib.sha256(source.encode()).hexdigest(), 'projeto': project, 'etapa': stage, 'nivel': level,
                 'modo': 'texto-sem-ferramentas', 'rotas': routes, 'excluidos': excluded, 'cooldown': cooldown,
                 'origem_modelos': d.get('modelos_env'), 'aviso': 'Resolução local; não verifica saldo, login ou disponibilidade do modelo.'}
+
+    def block(self, name, blocked=True):
+        """Manual suspension honored by every consumer of the table.
+
+        name: an engine ('claude') or its base quota_pool (all known accounts), the pre-1.7 'base:folder', or a full key.
+        """
+        state = State(self.state_path)
+        keys = [name]
+        for engine, cfg in self.load()['motores'].items():
+            if engine not in ACCOUNT_VAR:
+                continue
+            base = cfg.get('quota_pool')
+            if name in (engine, base):
+                keys = [base, quota_key(engine, account(engine, cfg))]
+                keys += [r['pool'] for r in state.status() if r['pool'].startswith(engine + ':')]
+            elif base and name.startswith(base + ':'):
+                keys = [quota_key(engine, '~/.' + name[len(base) + 1:])]
+        for key in dict.fromkeys(keys):
+            state.block(key, blocked)
 
     def execute(self, snapshot, prompt, runner=None, validator=None):
         from .adapters import run_text

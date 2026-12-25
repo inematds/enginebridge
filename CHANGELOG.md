@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.7.5 — 2026-12-24
+
+- **Um nome só por conta na tabela de cota.** O núcleo passa a usar as mesmas chaves do openpcbotv3 e do `ia_motor.py` (`claude:<pasta>`, `codex:<pasta>`). A recusa anotada por um vale para todos.
+- `enginebridge block --pool claude` (ou o `quota_pool` do motor) suspende todas as contas conhecidas daquele motor, também para o v3 e os robôs. O nome antigo (`claude-principal:claude-inematds`) continua aceito. Conta usada pela primeira vez depois do bloqueio só é segurada pelo núcleo: repetir o comando.
+- Novo `docs/ANALISE-V3-FILA-EXB-2026-12-24.md`: o que melhorar na ligação entre v3, inemaccbot e exb.
+
 ## v1.6.5 — 2026-12-24
 
 - `motor-troca status`: a tradução no Codex mostra a conta do Codex em uso (antes mostrava sempre a conta do Claude).

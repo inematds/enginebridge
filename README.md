@@ -8,7 +8,7 @@
 
 Sua automação pode parar quando uma assinatura atinge a cota, mesmo tendo outra disponível. O EngineBridge é uma ferramenta local para escolher qual motor de IA atende cada etapa e usar uma alternativa declarada quando isso for permitido. Serve para quem mantém bots, scripts e rotinas com Claude Code e Codex. Você define perfis, modelos e esforço; o programa resolve a escolha sem consultar uma IA. Para executar textos, precisa de Python e dos programas autenticados pela assinatura.
 
-**Versão 1.6.5 — núcleo local funcional; integração com os sistemas reais ainda pendente.**
+**Versão 1.7.5 — núcleo local funcional; integração com os sistemas reais ainda pendente.**
 
 [Guia completo](https://inematds.github.io/enginebridge/guia/) · [Arquitetura](docs/ARQUITETURA.md) · [Plano de adoção](docs/ADOCAO.md) · [Referências e revisão Astra](docs/REFERENCIAS.md)
 
@@ -66,7 +66,7 @@ Este kit serve para definir qual IA atende cada etapa da sua automação e usar 
 
 ## Preparar contas em uma máquina nova
 
-Instale Claude Code e Codex, autentique pela assinatura no terminal e ajuste `binario` no YAML. Nunca use uma chave de API. O campo opcional `conta_env` aponta para um arquivo de dados com a pasta da conta: `CODEX_HOME=/caminho` no Codex e `CLAUDE_CONFIG_DIR=/caminho` no Claude. Sem a variável, vale a pasta padrão de cada programa. A cota segue a conta: cada pasta ganha seu próprio pool (`claude-principal:claude-inematds`), e bloquear o pool base suspende todas as contas daquele motor.
+Instale Claude Code e Codex, autentique pela assinatura no terminal e ajuste `binario` no YAML. Nunca use uma chave de API. O campo opcional `conta_env` aponta para um arquivo de dados com a pasta da conta: `CODEX_HOME=/caminho` no Codex e `CLAUDE_CONFIG_DIR=/caminho` no Claude. Sem a variável, vale a pasta padrão de cada programa. A cota segue a conta: cada pasta ganha seu próprio pool (`claude:~/.claude-inematds`), e bloquear o pool base suspende todas as contas daquele motor.
 
 ```bash
 codex login
@@ -86,7 +86,7 @@ Cada assinatura do Claude Code fica numa pasta própria de login: a primeira na 
 3. ⚙️ Conferir os logins e o uso de cada conta: `claude-conta` e `claude-conta uso`.
 4. 🧠 Trocar o padrão: `claude-conta inematds` (ou `claude-conta nei` para voltar). Vale para terminais novos, timers, serviços que iniciarem depois e o EngineBridge; `--reinicia` também reinicia os serviços sempre ligados.
 5. 🧠 Usar a outra conta numa sessão só, sem mudar o padrão: `CLAUDE_CONFIG_DIR=~/.claude-inematds claude`.
-6. ⚙️ O EngineBridge lê a escolha pelo `conta_env` do motor claude, dá a cada conta seu próprio pool de cota (`claude-principal:claude-inematds`) e recusa trabalho resolvido na conta anterior ("Conta alterada").
+6. ⚙️ O EngineBridge lê a escolha pelo `conta_env` do motor claude, dá a cada conta seu próprio pool de cota (`claude:~/.claude-inematds`) e recusa trabalho resolvido na conta anterior ("Conta alterada").
 7. 🧠 Ver e trocar motor e conta de cada serviço: `scripts/motor-troca status`, `motor-troca motor <exb|v3|inemaccbot|aventuras|continua|todos> <claude|codex>`; uma etapa só: `motor-troca etapa ag:<sistema> <etapa> <claude|codex> <SUPER|TOPO|EXECUTOR|MENOR> <esforço|nivel>`, `motor-troca conta <claude|codex> <conta>` ou `motor-troca tudo <claude|codex> <conta>`. Os mesmos botões ficam no card EngineBridge do painel Jarvis (v3). Troca de conta reinicia os bots sempre ligados em 3 s; serviço ocupado fica de fora e é avisado.
 
 A barra de status mostra `cc:` e `cx:` com a conta do Claude e do Codex de cada sessão. Sessões e serviços já abertos continuam na conta antiga até reiniciar. A conta da pasta padrão é usada sem a variável `CLAUDE_CONFIG_DIR`: com ela, o Claude leria outro arquivo de estado e perderia conectores. Conectores com login próprio (MCP) pedem login de novo na pasta nova.

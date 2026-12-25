@@ -160,19 +160,34 @@ class BridgeTests(unittest.TestCase):
         self.assertNotIn('CLAUDE_CONFIG_DIR', env)
 
     def test_quota_pool_follows_account(self):
-        self.assertEqual(self.resolved()['rotas'][1]['quota_pool'], 'claude-principal')
+        # Same names as openpcbotv3 and ia_motor.py: one lock per account for every consumer.
+        self.assertEqual(self.resolved()['rotas'][1]['quota_pool'], 'claude:' + str(Path.home() / '.claude'))
         self.claude_account('/home/u/.claude-inematds')
         snap = self.resolved()
-        self.assertEqual(snap['rotas'][1]['quota_pool'], 'claude-principal:claude-inematds')
+        self.assertEqual(snap['rotas'][1]['quota_pool'], 'claude:/home/u/.claude-inematds')
         # Cooldown of the other login does not hold this one.
-        State(self.db).cooldown('claude-principal', 300)
-        State(self.db).block('codex-principal')
-        result = self.b.execute(snap, 'text', runner=lambda r, p: {'status': 'ok', 'texto': 'ok'})
-        self.assertEqual(result['rota']['quota_pool'], 'claude-principal:claude-inematds')
-        # Blocking the base pool suspends every account of the engine.
-        State(self.db).block('claude-principal')
+        State(self.db).cooldown('claude:' + str(Path.home() / '.claude'), 300)
+        self.b.block('codex')
+        ok = lambda r, p: {'status': 'ok', 'texto': 'ok'}
+        self.assertEqual(self.b.execute(snap, 'text', runner=ok)['rota']['motor'], 'claude')
+        # A refusal recorded by another system (v3, cron) holds the bridge too.
+        State(self.db).cooldown('claude:/home/u/.claude-inematds', 300)
         with self.assertRaises(BridgeError):
-            self.b.execute(snap, 'text', runner=lambda r, p: {'status': 'ok', 'texto': 'ok'})
+            self.b.execute(snap, 'text', runner=ok)
+
+    def test_block_reaches_every_account_and_consumer(self):
+        self.claude_account('/home/u/.claude-inematds')
+        state = State(self.db)
+        state.cooldown('claude:/home/u/.claude', 1)  # known account, not the current one
+        for name in ('claude', 'claude-principal'):
+            self.b.block(name)
+            for key in ('claude-principal', 'claude:/home/u/.claude', 'claude:/home/u/.claude-inematds'):
+                self.assertTrue(state.blocked(key), key)
+            self.b.block(name, False)
+            self.assertFalse(any(r['blocked'] for r in state.status()))
+        # Old name of one account still works and lands on the shared key.
+        self.b.block('claude-principal:claude-inematds')
+        self.assertEqual([r['pool'] for r in state.status() if r['blocked']], ['claude:' + str(Path.home() / '.claude-inematds')])
 
     def test_quota_fallback_persists_and_does_not_need_llm(self):
         calls = []

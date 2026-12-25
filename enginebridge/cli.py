@@ -77,7 +77,7 @@ def main():
         else:
             state = State(bridge.state_path)
             if args.action != 'status':
-                state.block(args.pool, args.action == 'block')
+                bridge.block(args.pool, args.action == 'block')
             result = state.status()
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0
