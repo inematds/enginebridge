@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.7.6 — 2026-12-24
+
+- **`motor-troca` conhece mais dois sistemas: `imobviral` e `yt-pubx`** (título, descrição e capa dos vídeos). Os dois usavam o Codex e ficavam fora da lista, então uma troca geral não chegava neles.
+
 ## v1.7.5 — 2026-12-24
 
 - **Um nome só por conta na tabela de cota.** O núcleo passa a usar as mesmas chaves do openpcbotv3 e do `ia_motor.py` (`claude:<pasta>`, `codex:<pasta>`). A recusa anotada por um vale para todos.

@@ -214,6 +214,9 @@ AGENDADOS = [
     {'id': 'finviral', 'nome': 'finviral (finanças)', 'arquivo': P / 'finviral/auto/ia.yaml', 'timers': ['finviral-diario', 'finviral-semanal', 'finviral-domingo']},
     {'id': 'futviral', 'nome': 'futviral (futebol)', 'arquivo': P / 'futviral/auto/ia.yaml', 'timers': ['futviral-diario', 'futviral-semanal', 'futviral-domingo']},
     {'id': 'saudeviral', 'nome': 'saudeviral (saúde)', 'arquivo': P / 'saudeviral/auto/ia.yaml', 'timers': ['saudeviral-diario', 'saudeviral-semanal', 'saudeviral-domingo']},
+    {'id': 'imobviral', 'nome': 'imobviral (imóveis)', 'arquivo': P / 'imobviral/auto/ia.yaml', 'timers': ['imobviral-diario', 'imobviral-semanal', 'imobviral-domingo']},
+    # Título, descrição e capa de todo vídeo que sai pelo yt-pubx (Nei, 24/12/2026: a etapa parou com o Codex e não aparecia aqui).
+    {'id': 'yt-pubx', 'nome': 'yt-pubx (publicação no YouTube)', 'arquivo': HOME / '.config/yt-pubx/ia.yaml', 'timers': []},
     {'id': 'clima', 'nome': 'Clima / eventos extremos', 'arquivo': P / 'eventosextremospub/auto/ia.yaml', 'timers': ['clima-dia', 'clima-semana', 'clima-mundo', 'clima-sul', 'clima-alerta', 'clima-terremotos', 'clima-sismo-alertas', 'clima-publicacoes', 'clima24h-diario', 'previsao-dia']},
     {'id': 'r7ex', 'nome': 'r7ex (produção)', 'arquivo': P / 'r7ex/producao/ia.yaml', 'timers': ['r7ex-producao', 'fila-lives7']},
     {'id': 'rtex', 'nome': 'rtex (produção)', 'arquivo': P / 'rtex/producao/ia.yaml', 'timers': ['rtex-producao']},
