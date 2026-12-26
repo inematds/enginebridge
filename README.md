@@ -96,7 +96,7 @@ A barra de status mostra `cc:` e `cx:` com a conta do Claude e do Codex de cada 
 
 1. ⚙️ O timer `exb-chaveamento` roda `scripts/chaveamento` a cada 5 minutos. Ele consulta na internet o uso das contas do Claude, com o login da assinatura (sem chave de API, sem modelo, sem gastar cota), e lê nesta máquina as sessões do Codex e a trava de cota. Funciona com todos os terminais fechados.
 2. 🧠 Números e botões: Central, menu **Limites de uso** (grava `~/.config/inema/chaveamento.json`). Sem o arquivo, fica desligado.
-3. ⚙️ Aos 90%, aviso no v3. Aos 98%, os trabalhos novos vão para outra conta do mesmo motor; se nenhuma tiver folga, para o outro motor. Quando o limite renova, volta sozinho.
+3. ⚙️ Aos 90%, aviso no v3 e, com a opção "segurar" ligada, o `continua` não abre sessões longas novas até o uso baixar ou a conta trocar. Aos 98%, os trabalhos novos vão para outra conta do mesmo motor; se nenhuma tiver folga, para o outro motor. Quando o limite renova, volta sozinho.
 4. 🧠 Conta escolhida à mão vale: ele não desfaz a sua escolha.
 5. ⚙️ Uma vez por dia, ele faz um pedido mínimo na conta guardada (`inematds`), pela assinatura, para o Claude renovar o login dela. Isso gasta um pouco da cota dessa conta e não gera cobrança.
 

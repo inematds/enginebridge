@@ -96,7 +96,7 @@ The status bar shows `cc:` and `cx:` with the Claude and Codex account for each 
 
 1. ⚙️ The `exb-chaveamento` timer runs `scripts/chaveamento` every 5 minutes. It queries the usage of the Claude accounts over the internet, with the subscription login (no API key, no model, no quota spent), and reads the Codex sessions and the quota lock on this machine. It works with all terminals closed.
 2. 🧠 Numbers and buttons: Central, **Limites de uso** (Usage limits) menu (writes `~/.config/inema/chaveamento.json`). Without the file, it stays off.
-3. ⚙️ At 90%, a warning on v3. At 98%, new jobs go to another account on the same engine; if none has headroom, to the other engine. When the limit resets, it switches back on its own.
+3. ⚙️ At 90%, a warning on v3 and, with the "segurar" (hold) option on, `continua` opens no new long sessions until usage drops or the account switches. At 98%, new jobs go to another account on the same engine; if none has headroom, to the other engine. When the limit resets, it switches back on its own.
 4. 🧠 An account chosen by hand stands: it does not undo your choice.
 5. ⚙️ Once a day, it makes a minimal request on the standby account (`inematds`), through the subscription, so that Claude renews its login. This spends a bit of that account's quota and incurs no charge.
 

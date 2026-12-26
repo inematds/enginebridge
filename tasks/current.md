@@ -4,7 +4,7 @@ Validar CLIs reais em laboratório; escolher dois consumidores textuais; integra
 
 ## Troca antes de o limite acabar — feita em 26/12/2026
 
-Vigia `scripts/chaveamento` ligado (90% avisa, 98% troca); números na Central, menu Limites de uso. Regras em [docs/CHAVEAMENTO-PREVENTIVO.md](../docs/CHAVEAMENTO-PREVENTIVO.md). Desde a 1.8.8, lê o uso do Claude pela internet (autorizado em 26/12). Em aberto com o Nei: segurar trabalhos longos aos 90% (hoje só avisa). A conta inematds é usada uma vez por dia para o login não vencer (autorizado em 26/12).
+Vigia `scripts/chaveamento` ligado (90% avisa, 98% troca); números na Central, menu Limites de uso. Regras em [docs/CHAVEAMENTO-PREVENTIVO.md](../docs/CHAVEAMENTO-PREVENTIVO.md). Desde a 1.8.8, lê o uso do Claude pela internet (autorizado em 26/12). Aos 90%, segura as sessões longas novas do `continua` (ligado pelo Nei em 26/12). A conta inematds é usada uma vez por dia para o login não vencer (autorizado em 26/12).
 
 ## Mais adiante — pedido de 17/11/2026
 
