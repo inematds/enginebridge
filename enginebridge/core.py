@@ -179,7 +179,7 @@ class Bridge:
             try:
                 result = runner(route, prompt)
                 code = result.get('status')
-                attempts.append({'motor': route['motor'], 'status': code})
+                attempts.append({'motor': route['motor'], 'status': code, **({'motivo': result['motivo']} if result.get('motivo') else {})})
                 if code == 'ok':
                     if not isinstance(result.get('texto'), str) or not result['texto'].strip():
                         raise BridgeError('Resposta vazia; sem fallback por erro de conteúdo')
@@ -193,4 +193,5 @@ class Bridge:
                 raise BridgeError(f'Execução interrompida ({code}{why}); resultado incerto ou erro local, sem repetição automática')
             finally:
                 state.release(route['quota_pool'], owner)
-        raise BridgeError('Rotas esgotadas ou suspensas; aguarde ou ajuste a política')
+        why = '; '.join(f"{a['motor']}: {a['status']}" + (f" ({a['motivo']})" if a.get('motivo') else '') for a in attempts)
+        raise BridgeError('Rotas esgotadas ou suspensas; aguarde ou ajuste a política' + (f' [{why}]' if why else ''))

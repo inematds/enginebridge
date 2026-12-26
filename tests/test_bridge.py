@@ -199,6 +199,15 @@ class BridgeTests(unittest.TestCase):
         Bridge(self.path, self.db).execute(snap, 'same prompt', runner=run)
         self.assertEqual(calls, ['codex', 'claude', 'claude'])
 
+    def test_exhausted_routes_say_why(self):
+        snap = self.resolved()
+        snap['rotas'] = snap['rotas'][:1]                      # stage without alternative, like zelador/revisar
+        run = lambda r, p: {'status': 'quota', 'sem_execucao': True, 'motivo': "You've hit your usage limit."}
+        with self.assertRaisesRegex(BridgeError, r"esgotadas.*codex: quota \(You've hit your usage limit"):
+            self.b.execute(snap, 'text', runner=run)
+        with self.assertRaisesRegex(BridgeError, 'codex: pool-indisponivel'):   # still suspended
+            self.b.execute(snap, 'text', runner=run)
+
     def test_shared_pool_blocks_other_model(self):
         snap = self.resolved()
         snap['rotas'][1]['quota_pool'] = snap['rotas'][0]['quota_pool']
