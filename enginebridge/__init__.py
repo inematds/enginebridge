@@ -1,5 +1,5 @@
 """EngineBridge: explicit local policy, no implicit model calls."""
-__version__ = "1.8.7"
+__version__ = "1.8.8"
 
 from .core import Bridge, BridgeError
 

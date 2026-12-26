@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.8.8 — 2026-12-26
+
+- **O vigia de limites enxerga o uso do Claude com os terminais fechados** (Nei: "vc não tem outra maneira de consultar, então faça isso"). A cada 5 minutos, consulta a porcentagem com o login da assinatura, como a barra de status já fazia. Sem chave de API, sem modelo e sem gasto de cota.
+- Consulta só com a troca ligada, leitura com mais de 4 minutos e login válido. Se o serviço recusar, espera 30 minutos. Login vencido não é renovado pelo vigia: vale a última leitura.
+
 ## v1.8.7 — 2026-12-26
 
 - **Troca de conta antes de o limite acabar** (Nei: "pode ativar o 90-98, mas veja nos painéis um lugar para eu mexer nesses números e ligar ou desligar"). `scripts/chaveamento`, a cada 5 minutos: aos 90% avisa, aos 98% passa os trabalhos novos para outra conta e, se nenhuma tiver folga, para o outro motor, com cópia exata para voltar igual. Volta sozinho quando o limite renova. Números e botões na Central, menu Limites de uso.

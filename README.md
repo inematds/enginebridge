@@ -8,7 +8,7 @@
 
 Sua automação pode parar quando uma assinatura atinge a cota, mesmo tendo outra disponível. O EngineBridge é uma ferramenta local para escolher qual motor de IA atende cada etapa e usar uma alternativa declarada quando isso for permitido. Serve para quem mantém bots, scripts e rotinas com Claude Code e Codex. Você define perfis, modelos e esforço; o programa resolve a escolha sem consultar uma IA. Para executar textos, precisa de Python e dos programas autenticados pela assinatura.
 
-**Versão 1.8.7 — núcleo local funcional; integração com os sistemas reais ainda pendente.**
+**Versão 1.8.8 — núcleo local funcional; integração com os sistemas reais ainda pendente.**
 
 [Guia completo](https://inematds.github.io/enginebridge/guia/) · [Arquitetura](docs/ARQUITETURA.md) · [Plano de adoção](docs/ADOCAO.md) · [Referências e revisão Astra](docs/REFERENCIAS.md)
 
@@ -94,7 +94,7 @@ A barra de status mostra `cc:` e `cx:` com a conta do Claude e do Codex de cada 
 
 ### Trocar de conta antes de o limite acabar
 
-1. ⚙️ O timer `exb-chaveamento` roda `scripts/chaveamento` a cada 5 minutos. Ele lê só registros locais: a barra de status do Claude, as sessões do Codex e a trava de cota.
+1. ⚙️ O timer `exb-chaveamento` roda `scripts/chaveamento` a cada 5 minutos. Ele consulta na internet o uso das contas do Claude, com o login da assinatura (sem chave de API, sem modelo, sem gastar cota), e lê nesta máquina as sessões do Codex e a trava de cota. Funciona com todos os terminais fechados.
 2. 🧠 Números e botões: Central, menu **Limites de uso** (grava `~/.config/inema/chaveamento.json`). Sem o arquivo, fica desligado.
 3. ⚙️ Aos 90%, aviso no v3. Aos 98%, os trabalhos novos vão para outra conta do mesmo motor; se nenhuma tiver folga, para o outro motor. Quando o limite renova, volta sozinho.
 4. 🧠 Conta escolhida à mão vale: ele não desfaz a sua escolha.

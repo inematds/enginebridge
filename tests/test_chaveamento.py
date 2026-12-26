@@ -12,6 +12,8 @@ from pathlib import Path
 SCRIPT = Path(__file__).resolve().parents[1] / 'scripts/chaveamento'
 IA = "versao: 1\netapas:\n  roteiro:\n    # comentário\n    tipo: assinatura\n    motor: claude\n    modelo: claude-opus-5-6\n    esforco: low\n    capacidade: texto\n  capa:\n    tipo: assinatura\n    motor: codex\n    modelo: gpt-6.2-sol\n    esforco: low\n    capacidade: imagem\n"
 
+LOGIN = '{"claudeAiOauth": {"refreshToken": "r"}}'
+
 
 class Chaveamento(unittest.TestCase):
     def setUp(self):
@@ -28,7 +30,7 @@ class Chaveamento(unittest.TestCase):
                 'projetos/wifi/continua/ia.yaml': IA.replace('roteiro', 'retomada').replace('capacidade: texto', 'capacidade: agente'),
                 '.config/inema/modelos.env': 'INEMA_CLAUDE_EXECUTOR=claude-opus-5-6\nINEMA_CODEX_EXECUTOR=gpt-6.2-sol\nINEMA_CODEX_EXECUTOR_EFFORT=medium\n',
                 '.config/inema/claude-conta.env': 'CONTA=nei\n', '.config/inema/codex-conta.env': f'CODEX_HOME={h}/.codex-2\n',
-                '.claude/.credentials.json': '{}', '.claude-inematds/.credentials.json': '{}', '.codex/auth.json': '{}', '.codex-2/auth.json': '{}', '.codex-tec/auth.json': '{}'}
+                '.claude/.credentials.json': LOGIN, '.claude-inematds/.credentials.json': LOGIN, '.codex/auth.json': '{}', '.codex-2/auth.json': '{}', '.codex-tec/auth.json': '{}'}
         for p, t in arqs.items():
             (h / p).parent.mkdir(parents=True, exist_ok=True)
             (h / p).write_text(t)
@@ -38,6 +40,8 @@ class Chaveamento(unittest.TestCase):
         car.exec_module(m)
         self.avisos, self.reinicios = [], []
         m.avisar = self.avisos.append
+        self.pedidos, self.resposta = [], None
+        self.pedir_real, m.pedir_uso = m.pedir_uso, self.pedir
         self.inicio = {}
         m.inicio_de = lambda u: self.inicio.get(u)
         m.time.sleep, sono = (lambda s: None), m.time.sleep
@@ -56,6 +60,15 @@ class Chaveamento(unittest.TestCase):
         self.claude('inematds', 30)
         self.codex('inematds', 10)
         self.codex('tec', 40)
+
+    def pedir(self, token):
+        self.pedidos.append(token)
+        if isinstance(self.resposta, Exception):
+            raise self.resposta
+        return self.resposta
+
+    def login(self, conta, horas=5):
+        (self.h / self.m.PASTA_CLAUDE[conta] / '.credentials.json').write_text(json.dumps({'claudeAiOauth': {'accessToken': 'tok-' + conta, 'refreshToken': 'r', 'expiresAt': (self.agora + horas * 3600) * 1000}}))
 
     def config(self, **k):
         self.m.CONFIG.write_text(json.dumps({**self.m.PADRAO, 'ligado': True, **k}))
@@ -323,10 +336,115 @@ class Chaveamento(unittest.TestCase):
         self.assertEqual(len(self.avisos), 2)
         self.assertIn('à mão', self.avisos[1])
 
+    def test_uso_acima_de_100_e_conta_cheia(self):
+        self.claude('nei', 103)
+        self.rodar()
+        self.assertEqual(self.conta(), 'inematds')
+
     def test_uso_arredonda_para_baixo(self):
         self.claude('nei', 97.9)
         self.rodar()
         self.assertEqual(self.conta(), 'nei')
+
+    def test_consulta_atualiza_a_leitura_velha_e_dispara_a_troca(self):
+        self.login('nei'); self.login('inematds', -1)
+        self.claude('nei', 20, idade=7200)
+        self.resposta = json.dumps({'limits': [{'kind': 'weekly_all', 'percent': 99, 'resets_at': None}]}).encode()
+        self.rodar()
+        self.assertEqual((self.pedidos, self.conta()), (['tok-nei'], 'inematds'))
+        self.assertEqual([p for p in self.h.rglob('*') if p.is_file() and p.name != '.credentials.json' and b'tok-' in p.read_bytes()], [])
+        self.assertNotIn('tok-', json.dumps([self.avisos, self.m.ler_estado()]))
+
+    def test_consulta_so_com_leitura_velha_login_valido_e_ligado(self):
+        self.login('nei'); self.login('inematds', -1)
+        self.claude('inematds', 30, idade=7200)
+        self.rodar()                                   # nei em dia, inematds com login vencido
+        self.assertIn('vencido', self.m.ler_estado()['consulta']['inematds']['motivo'])
+        self.claude('nei', 20, idade=7200)
+        self.config(ligado=False)
+        self.rodar()
+        self.config()
+        self.m.Rodada(seco=True).rodar()
+        self.assertEqual(self.pedidos, [])
+
+    def test_consulta_recusada_espera_e_mantem_a_leitura(self):
+        self.login('nei')
+        self.claude('nei', 20, idade=7200)
+        antes = self.m.arq_claude('nei').read_bytes()
+        self.resposta = self.m.urllib.error.HTTPError('u', 429, 'x', {}, None)
+        self.rodar(); self.rodar(1799)
+        self.assertEqual(len(self.pedidos), 1)
+        self.resposta = b'{"error": 1}'
+        self.rodar(1801); self.rodar(3600)
+        self.assertEqual(len(self.pedidos), 2)
+        self.rodar(3602)
+        self.assertEqual((len(self.pedidos), self.m.arq_claude('nei').read_bytes()), (3, antes))
+        self.assertEqual(self.conta(), 'nei')
+
+    def test_resposta_estranha_nao_troca_nem_apaga_a_leitura(self):
+        self.login('nei', 48)
+        self.claude('nei', 20, idade=7200)
+        antes = self.m.arq_claude('nei').read_bytes()
+        lim = lambda **k: json.dumps({'limits': [k]}).encode()
+        for i, corpo in enumerate((lim(kind='novo_tipo', percent=99), lim(kind='weekly_all', percent=9900), lim(kind='weekly_all', percent=9900, resets_at='2020-01-01T00:00:00Z'),
+                                   lim(kind='weekly_all', percent=99, resets_at=1e20), b'{"five_hour": {"utilization": 10}}', b'{"limits": ["x"]}', lim(kind='semana', percent=10), lim(kind='weekly_all', percent='99'), b'{"limits": 5}', b'[]', b'<html>',
+                                   self.m.http.client.IncompleteRead(b'x'), OSError('rede'), RuntimeError('tok-nei'))):
+            self.resposta = corpo
+            self.rodar(i * 2000)
+            self.assertEqual((len(self.pedidos), self.conta(), self.m.arq_claude('nei').read_bytes()), (i + 1, 'nei', antes), corpo)
+            self.assertIn('nei', self.m.ler_estado()['consulta'])
+            self.assertNotIn('tok-', self.m.ESTADO.read_text())
+
+    def test_arquivo_estragado_na_conta_guardada_nao_vira_folga(self):
+        self.claude('nei', 99)
+        self.m.arq_claude('inematds').write_text('{"five_hour": {"utilization": 10}}')
+        self.rodar()
+        self.assertEqual(self.conta(), 'nei')
+
+    def test_leitura_mais_nova_da_barra_fica(self):
+        self.login('nei')
+        self.claude('nei', 20, idade=7200)
+
+        def pedir(token):
+            self.claude('nei', 33, idade=-60)          # a barra grava durante a espera
+            return json.dumps({'limits': [{'kind': 'weekly_all', 'percent': 99}]}).encode()
+        self.m.pedir_uso = pedir
+        self.rodar()
+        self.assertEqual((self.conta(), self.m.ler_claude('nei', self.agora)[0][0]['pct']), ('nei', 33))
+        self.assertEqual(list((self.h / 'uso').glob('.cc_limits_*')), [])
+
+    def test_conta_com_login_encerrado_nao_e_destino(self):
+        arq = self.h / '.claude-inematds/.credentials.json'
+        arq.write_text(json.dumps({'claudeAiOauth': {'accessToken': 'x', 'refreshToken': 'r', 'expiresAt': 0, 'refreshTokenExpiresAt': (self.agora - 60) * 1000}}))
+        self.claude('nei', 99)
+        self.rodar()
+        self.assertEqual(self.conta(), 'nei')
+        arq.write_text('{}')
+        self.rodar(300)
+        self.assertEqual(self.conta(), 'nei')
+
+    def test_login_nunca_segue_desvio(self):
+        import http.server
+        import threading
+        vistos = []
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def do_GET(s):
+                vistos.append((s.path, s.headers.get('Authorization')))
+                s.send_response(302 if s.path == '/uso' else 200)
+                s.send_header('Location', '/outro')
+                s.end_headers()
+
+            def log_message(s, *a):
+                pass
+        srv = http.server.HTTPServer(('127.0.0.1', 0), H)
+        self.addCleanup(srv.server_close)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.shutdown)
+        self.m.URL_USO = f'http://127.0.0.1:{srv.server_port}/uso'
+        with self.assertRaises(self.m.urllib.error.HTTPError):
+            self.pedir_real('tok-nei')
+        self.assertEqual(vistos, [('/uso', 'Bearer tok-nei')])
 
 
 if __name__ == '__main__':

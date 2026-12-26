@@ -6,7 +6,8 @@ O Nei aprovou: "pode ativar o 90-98, mas veja nos paineis um lugar pra mim mexer
 
 - **Números e botões:** `~/.config/inema/chaveamento.json`, mudado na Central (menu Limites de uso). Nunca no `modelos.env`.
 - **Qual limite manda:** semana geral e janela de 5 horas. Limite de um modelo só (ex.: Fable) aparece no painel e não dispara troca.
-- **Leitura:** só dos registros locais (barra de status do Claude, sessões do Codex) e da trava de cota. Nenhuma consulta à internet. Leitura com mais de 30 min da conta em uso (ou de um dia, na conta guardada) = desconhecida: não dispara nada; se a conta recusar por cota, a trava dispara a troca.
+- **Leitura do Claude:** consulta de uso na internet a cada 5 min, com o login da assinatura, a mesma da barra de status (Nei, 26/12/2026: "vc nao tem outra maneira de consultar entao faca isso"). Só lê a porcentagem: sem chave de API, sem modelo, sem gasto de cota. Dispensa a consulta se a leitura tem menos de 4 min; recusa (429) espera 30 min. Login vencido não é renovado pelo vigia (mexer nele poderia derrubar a conta): vale a última leitura até o Claude ser usado de novo naquela conta.
+- **Leitura do Codex e recusas:** só dos registros locais (sessões do Codex e trava de cota). Leitura com mais de 30 min da conta em uso (ou de um dia, na conta guardada) = desconhecida: não dispara nada; se a conta recusar por cota, a trava dispara a troca.
 - **Aos 90%:** avisa uma vez por conta e janela. Opção de segurar trabalhos longos (as sessões que o vigia `continua` abre); começa em "só avisar", até o Nei escolher.
 - **Aos 98%:** 1) outra conta do mesmo motor, com folga; 2) se nenhuma tiver, o outro motor (botão próprio), com cópia exata dos arquivos para voltar igual; 3) sem destino, não troca e avisa.
 - **Volta:** sozinha quando a janela da conta original renova (botão próprio). Se o Nei trocar à mão no meio, vale a escolha dele: se a conta escolhida já estava cheia, nada muda até ela renovar.

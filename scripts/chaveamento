@@ -7,12 +7,14 @@
 
 Decisão do Nei (26/12/2026), detalhes em docs/CHAVEAMENTO-PREVENTIVO.md. Os números e os botões ficam em
 ~/.config/inema/chaveamento.json, mudados na Central (menu Limites de uso). Sem o arquivo, fica desligado.
-Só lê registros locais: barra de status do Claude, sessões do Codex e a trava de cota. Não chama modelo nem internet.
+Lê registros locais (sessões do Codex, trava de cota) e o uso do Claude, que consulta na internet com o login da
+assinatura, a mesma leitura da barra de status (Nei, 26/12/2026). Não chama modelo, não usa chave de API, não gasta cota.
 Quem troca é o motor-troca. O que já está rodando não é interrompido.
 """
 import datetime as dt
 import fcntl
 import hashlib
+import http.client
 import importlib.machinery
 import importlib.util
 import json
@@ -21,7 +23,10 @@ import re
 import sqlite3
 import subprocess
 import sys
+import tempfile
 import time
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -50,6 +55,10 @@ MEDICAO_MAX_S = 1800     # leitura mais velha que isto, na conta em uso, não pr
 LIMITE_CURTO_S = 300     # trava curta (429 momentâneo) não é falta de cota
 GUARDADA_MAX_S = 86400   # conta guardada quase não muda: a leitura dela vale por um dia
 SEM_HORA_S = 6 * 3600    # falta de crédito vem sem hora de volta: vale por 6 h, depois tenta de novo
+URL_USO = 'https://api.anthropic.com/api/oauth/usage'
+RESET_MAX_S = 40 * 86400  # renovação mais longe que isto é leitura estragada
+CONSULTA_S = 240         # leitura mais nova que isto (barra de status aberta) dispensa a consulta
+CONSULTA_ESPERA_S = 1800 # recusou (429, login): só tenta de novo depois disto
 AVISA = HOME / 'projetos/wifi/scripts/avisa-v3.sh'
 
 
@@ -86,27 +95,109 @@ def _janela(nome, pct, reset, manda, agora):
     return {'nome': nome, 'pct': int(float(pct)), 'reset': reset, 'manda': manda}
 
 
-def ler_claude(conta, agora):
-    """(janelas, idade em s). Limite de um modelo só (ex.: Fable) aparece, mas não manda na troca."""
+def arq_claude(conta):
+    """O mesmo arquivo da barra de status: painel e robôs leem dali."""
     suf = '' if conta == 'nei' else '_' + PASTA_CLAUDE[conta]
-    arq = Path(os.environ.get('INEMA_COTA_USO_DIR') or '/tmp') / f'cc_limits_{os.getuid()}{suf}.json'
+    return Path(os.environ.get('INEMA_COTA_USO_DIR') or '/tmp') / f'cc_limits_{os.getuid()}{suf}.json'
+
+
+class _SemDesvio(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k):   # o login nunca segue para outro endereço
+        return None
+
+
+def pedir_uso(token):
+    req = urllib.request.Request(URL_USO, headers={'Authorization': f'Bearer {token}', 'anthropic-beta': 'oauth-2025-04-20'})
+    with urllib.request.build_opener(_SemDesvio).open(req, timeout=8) as r:
+        return r.read(1 << 20)
+
+
+def consultar_claude(conta, agora):
+    """Atualiza a leitura da conta. None = em dia ou atualizada; senão (motivo, segundos de espera).
+    Login vencido não se renova aqui: quem renova é o próprio Claude, no próximo uso da conta."""
+    arq = arq_claude(conta)
     try:
-        j, idade, out = json.loads(arq.read_text()), agora - arq.stat().st_mtime, []
-        for l in j.get('limits') or []:
-            if not isinstance(l.get('percent'), (int, float)):
-                continue
-            k, reset = l.get('kind'), _epoch(l['resets_at']) if l.get('resets_at') else None
-            if k == 'weekly_scoped':
-                modelo = (((l.get('scope') or {}).get('model')) or {}).get('display_name') or 'um modelo'
-                out.append(_janela(f'semana, só {modelo}', l['percent'], reset, False, agora))
-            else:
-                out.append(_janela({'weekly_all': 'semana', 'session': '5 horas', 'five_hour': '5 horas'}.get(k, str(k)), l['percent'], reset, True, agora))
-        for chave, nome in (('seven_day', 'semana'), ('five_hour', '5 horas')):
-            v = j.get(chave)
-            if v and isinstance(v.get('utilization'), (int, float)) and not any(x['nome'] == nome for x in out):
-                out.append(_janela(nome, v['utilization'], _epoch(v['resets_at']) if v.get('resets_at') else None, True, agora))
-        return out, idade
-    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        if agora - arq.stat().st_mtime < CONSULTA_S:
+            return None
+    except OSError:
+        pass
+    try:
+        c = json.loads((HOME / PASTA_CLAUDE[conta] / '.credentials.json').read_text())['claudeAiOauth']
+        token, vence = c['accessToken'], c['expiresAt'] / 1000
+    except (OSError, ValueError, KeyError, TypeError):
+        return 'sem login', 0
+    if vence <= agora + 30:
+        return 'login vencido, renova quando a conta for usada', 0
+    inicio = time.time()
+    try:
+        corpo = pedir_uso(token)
+        d = json.loads(corpo)
+    except urllib.error.HTTPError as e:
+        return f'recusada ({e.code})', CONSULTA_ESPERA_S
+    except (OSError, ValueError, http.client.HTTPException):
+        return 'sem resposta', 0
+    try:
+        janelas_claude(d, agora)
+    except ERROS_LEITURA:
+        return 'resposta sem os limites', CONSULTA_ESPERA_S
+    tmp = None
+    try:
+        fd, tmp = tempfile.mkstemp(dir=arq.parent, prefix='.cc_limits_')
+        with os.fdopen(fd, 'wb') as f:
+            f.write(corpo)
+        if arq.exists() and arq.stat().st_mtime > inicio:   # a barra de status gravou enquanto eu esperava
+            Path(tmp).unlink()
+        else:
+            os.replace(tmp, arq)
+    except OSError:
+        if tmp:
+            Path(tmp).unlink(missing_ok=True)
+        return 'não consegui gravar', 0
+    return None
+
+
+ERROS_LEITURA = (OSError, ValueError, TypeError, KeyError, AttributeError, OverflowError)
+GERAIS = {'weekly_all': 'semana', 'session': '5 horas', 'five_hour': '5 horas'}
+
+
+def janelas_claude(j, agora):
+    """Só a semana geral e as 5 horas mandam na troca. Limite de um modelo (ex.: Fable) ou de tipo desconhecido só aparece.
+    Sem a semana, ou com número ou data impossível, a leitura inteira é recusada: metade dela pareceria folga."""
+    out = []
+
+    def poe(nome, pct, reset, manda):
+        reset = _epoch(reset) if reset else None
+        if not 0 <= pct <= 200 or reset is not None and not 0 < reset < agora + RESET_MAX_S:
+            raise ValueError(f'limite impossível: {nome}')
+        out.append(_janela(nome, min(pct, 100), reset, manda, agora))   # passar um pouco de 100 é conta estourada
+    for l in j.get('limits') or []:
+        if not isinstance(l.get('percent'), (int, float)):
+            if l.get('percent') is not None and l.get('kind') in GERAIS:
+                raise ValueError('porcentagem ilegível')
+            continue
+        k, reset = l.get('kind'), l.get('resets_at')
+        if k in GERAIS:
+            poe(GERAIS[k], l['percent'], reset, True)
+        elif k == 'weekly_scoped':
+            modelo = (((l.get('scope') or {}).get('model')) or {}).get('display_name') or 'um modelo'
+            poe(f'semana, só {modelo}', l['percent'], reset, False)
+        else:
+            poe(str(k), l['percent'], reset, False)
+    for chave, nome in (('seven_day', 'semana'), ('five_hour', '5 horas')):
+        v = j.get(chave)
+        if v and isinstance(v.get('utilization'), (int, float)) and not any(x['nome'] == nome for x in out):
+            poe(nome, v['utilization'], v.get('resets_at'), True)
+    if not any(x['manda'] and x['nome'] == 'semana' for x in out):
+        raise ValueError('leitura sem a semana')
+    return out
+
+
+def ler_claude(conta, agora):
+    """(janelas, idade em s)."""
+    try:
+        with arq_claude(conta).open() as f:   # conteúdo e hora do mesmo arquivo, mesmo se trocarem no meio
+            return janelas_claude(json.load(f), agora), agora - os.fstat(f.fileno()).st_mtime
+    except ERROS_LEITURA:
         return [], None
 
 
@@ -182,6 +273,17 @@ def ler_trava(plat, conta):
         return False, 0
 
 
+def login_claude(conta, agora):
+    """O passe curto (expiresAt) vence em horas e o Claude renova sozinho; sem o longo (refreshTokenExpiresAt), só entrando de novo."""
+    try:
+        d = json.loads((HOME / PASTA_CLAUDE[conta] / '.credentials.json').read_text())
+        c = d.get('claudeAiOauth') or {}
+        fim = c.get('refreshTokenExpiresAt')
+        return bool(c.get('refreshToken')) and (not isinstance(fim, (int, float)) or fim / 1000 > agora)
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
 def situacao(plat, conta, ativa, cfg, agora):
     """pct None = não dá para saber. Dentro da mesma janela o uso só cresce: leitura velha prova que está cheio, nunca que sobra."""
     janelas, idade = (ler_claude if plat == 'claude' else ler_codex)(conta, agora)
@@ -191,7 +293,7 @@ def situacao(plat, conta, ativa, cfg, agora):
     manual, ate = ler_trava(plat, conta)
     s = {'plat': plat, 'conta': conta, 'ativa': ativa, 'pct': pior and pior['pct'], 'janela': pior and pior['nome'],
          'reset': pior and pior['reset'], 'idade': idade and round(idade), 'bloqueada': manual, 'janelas': janelas, 'visto': pior and pior['pct']}
-    s['login'] = (HOME / (PASTA_CLAUDE if plat == 'claude' else mt.PASTA_CODEX)[conta] / ('.credentials.json' if plat == 'claude' else 'auth.json')).exists()
+    s['login'] = login_claude(conta, agora) if plat == 'claude' else (HOME / mt.PASTA_CODEX[conta] / 'auth.json').exists()
     if ate > agora + (LIMITE_CURTO_S if ativa else 0) and (velha or pior is None or pior['pct'] >= cfg['aviso_pct']):
         s.update(pct=100, janela='recusa por limite', reset=ate)
     elif pior and pior['pct'] < cfg['aviso_pct'] and (velha if ativa else idade is None or idade > GUARDADA_MAX_S) and any(j['reset'] for j in manda):
@@ -327,6 +429,20 @@ class Rodada:
         for k in ('avisados', 'pendentes', 'ultima', 'manual'):
             self.e.setdefault(k, {})
         self.fez = []
+
+    def consultar(self):
+        ant, novo = self.e.get('consulta') or {}, {}
+        for c in CONTAS['claude']:
+            if (ant.get(c) or {}).get('ate', 0) > self.agora:
+                novo[c] = ant[c]
+                continue
+            try:
+                falha = consultar_claude(c, self.agora)
+            except Exception as e:             # a consulta nunca impede a conferência
+                falha = f'falhou ({type(e).__name__})', 0
+            if falha:
+                novo[c] = {'motivo': falha[0], 'ate': round(self.agora + falha[1]) if falha[1] else 0}
+        self.e['consulta'] = novo
 
     def ler(self):
         esc = mt.contas_escolhidas()
@@ -555,6 +671,8 @@ class Rodada:
         return f"{frase_uso(s)}: trabalho longo espera" if s and s['pct'] is not None and s['pct'] >= self.cfg['aviso_pct'] else None
 
     def rodar(self):
+        if self.cfg['ligado'] and not self.seco:
+            self.consultar()
         self.ler()
         if self.cfg['ligado']:
             for p in mt.MOTORES:
@@ -599,6 +717,8 @@ def main(a):
         print(f"  {nome_conta(s['plat'], s['conta']):18} {'em uso ' if s['ativa'] else 'guardada'} "
               + (f"{s['pct']}% ({s['janela']})" if s['pct'] is not None else f"sem leitura recente (última: {s['visto']}%)" if s['visto'] is not None else 'sem leitura')
               + (f", renova {quando(s['reset'])}" if s['reset'] else ''))
+    for c, f in (r.e.get('consulta') or {}).items():
+        print(f"  consulta do {nome_conta('claude', c)}: {f['motivo']}")
     for t in r.fez:
         print('  →', t)
     if not r.fez:
