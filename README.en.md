@@ -8,7 +8,7 @@
 
 Your automation can stop when a subscription reaches its quota, even if another one is available. EngineBridge is a local tool for choosing which AI engine handles each stage and using a declared alternative when allowed. It is for people who maintain bots, scripts, and routines with Claude Code and Codex. You define profiles, models, and effort; the program resolves the choice without consulting an AI. Running text requires Python and subscription-authenticated programs.
 
-**Version 1.8.8 — functional local core; integration with real systems is still pending.**
+**Version 1.8.9 — functional local core; integration with real systems is still pending.**
 
 [Complete guide](https://inematds.github.io/enginebridge/guia/en/) · [Architecture](docs/ARQUITETURA.md) (Portuguese) · [Adoption plan](docs/ADOCAO.md) (Portuguese) · [References and Astra review](docs/REFERENCIAS.md) (Portuguese)
 
@@ -91,6 +91,30 @@ Each Claude Code subscription uses its own login folder: the first in the defaul
 7. 🧠 View and switch the engine and account of each service: `scripts/motor-troca status`, `motor-troca motor <exb|v3|inemaccbot|aventuras|continua|todos> <claude|codex>`; a single stage: `motor-troca etapa ag:<system> <stage> <claude|codex> <SUPER|TOPO|EXECUTOR|MENOR> <effort|nivel>`, `motor-troca conta <claude|codex> <conta>` or `motor-troca tudo <claude|codex> <conta>`. The same buttons are in the EngineBridge card of the Jarvis dashboard (v3). Switching accounts restarts the always-on bots within 3 s; a busy service is left out and a warning is shown.
 
 The status bar shows `cc:` and `cx:` with the Claude and Codex account for each session. Sessions and services that are already open stay on the old account until restarted. The account in the default folder is used without the `CLAUDE_CONFIG_DIR` variable: with it, Claude would read a different state file and lose its connectors. Connectors with their own login (MCP) require signing in again in the new folder.
+
+### Switch accounts before the limit runs out
+
+1. ⚙️ The `exb-chaveamento` timer runs `scripts/chaveamento` every 5 minutes. It queries the usage of the Claude accounts over the internet, with the subscription login (no API key, no model, no quota spent), and reads the Codex sessions and the quota lock on this machine. It works with all terminals closed.
+2. 🧠 Numbers and buttons: Central, **Limites de uso** (Usage limits) menu (writes `~/.config/inema/chaveamento.json`). Without the file, it stays off.
+3. ⚙️ At 90%, a warning on v3. At 98%, new jobs go to another account on the same engine; if none has headroom, to the other engine. When the limit resets, it switches back on its own.
+4. 🧠 An account chosen by hand stands: it does not undo your choice.
+5. ⚙️ Once a day, it makes a minimal request on the standby account (`inematds`), through the subscription, so that Claude renews its login. This spends a bit of that account's quota and incurs no charge.
+
+**Why the daily request exists:** the Claude login lasts about 8 hours and only Claude itself renews it, when the account is used. Without a valid login, usage cannot be queried; once the reading is more than 24 hours old, the account no longer serves as a backup and, at the limit, jobs would go to Codex.
+
+| What it does | Uses internet | Spends quota | Incurs charges |
+|---|---|---|---|
+| Query Claude usage, every 5 minutes | yes | no | no |
+| Read the Codex sessions and the quota lock, every 5 minutes | no | no | no |
+| Minimal request on the standby account, once a day | yes | a little | no |
+
+The daily request only happens with switching turned on, the account on standby and the login expired. It runs without tools or hooks, with the `INEMA_CLAUDE_MENOR` model from `modelos.env`. If it fails, it sends a warning on v3 and tries again the next day; a refusal because the limit is full is only logged. The allowed accounts are listed in `USO_DIARIO`, in `scripts/chaveamento`. To stop everything, turn off switching in Central.
+
+```bash
+scripts/chaveamento --seco     # shows each account's usage and what it would do, without changing anything
+scripts/chaveamento --ver      # last recorded status
+cp scripts/exb-chaveamento.{service,timer} ~/.config/systemd/user/ && systemctl --user daemon-reload && systemctl --user enable --now exb-chaveamento.timer
+```
 
 ### Second account login, one time only
 

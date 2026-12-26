@@ -9,6 +9,8 @@ Decisão do Nei (26/12/2026), detalhes em docs/CHAVEAMENTO-PREVENTIVO.md. Os nú
 ~/.config/inema/chaveamento.json, mudados na Central (menu Limites de uso). Sem o arquivo, fica desligado.
 Lê registros locais (sessões do Codex, trava de cota) e o uso do Claude, que consulta na internet com o login da
 assinatura, a mesma leitura da barra de status (Nei, 26/12/2026). Não chama modelo, não usa chave de API, não gasta cota.
+Uma vez por dia, com o login curto vencido, faz um pedido mínimo na conta guardada inematds para o Claude renovar o
+login dela (Nei, 26/12/2026): sem isso não há leitura e ela deixa de servir de destino. Esse gasta um pouco da cota.
 Quem troca é o motor-troca. O que já está rodando não é interrompido.
 """
 import datetime as dt
@@ -56,6 +58,8 @@ LIMITE_CURTO_S = 300     # trava curta (429 momentâneo) não é falta de cota
 GUARDADA_MAX_S = 86400   # conta guardada quase não muda: a leitura dela vale por um dia
 SEM_HORA_S = 6 * 3600    # falta de crédito vem sem hora de volta: vale por 6 h, depois tenta de novo
 URL_USO = 'https://api.anthropic.com/api/oauth/usage'
+USO_DIARIO = ('inematds',)   # contas que o Nei liberou para o pedido mínimo diário
+USO_DIARIO_S = 86400
 RESET_MAX_S = 40 * 86400  # renovação mais longe que isto é leitura estragada
 CONSULTA_S = 240         # leitura mais nova que isto (barra de status aberta) dispensa a consulta
 CONSULTA_ESPERA_S = 1800 # recusou (429, login): só tenta de novo depois disto
@@ -273,6 +277,26 @@ def ler_trava(plat, conta):
         return False, 0
 
 
+def usar_conta(conta):
+    """Pedido mínimo pela assinatura, sem ferramentas nem ganchos, como o exb chama o Claude. Quem renova o login é o próprio Claude."""
+    raiz = str(Path(__file__).resolve().parents[1])
+    if raiz not in sys.path:
+        sys.path.insert(0, raiz)
+    from enginebridge import adapters
+    env = mt.ler_env(mt.CFG / 'modelos.env')
+    rota = {'motor': 'claude', 'binario': env.get('INEMA_CLAUDE_BIN') or str(HOME / '.local/bin/claude'), 'modelo': env['INEMA_CLAUDE_MENOR'],
+            'esforco': 'low', 'conta_home': str(HOME / PASTA_CLAUDE[conta])}
+    r = subprocess.run(adapters.command(rota), input='Responda só: ok', capture_output=True, text=True, timeout=90, cwd=PASTA, env=adapters.clean_environment(rota))
+    return adapters.parse_output('claude', r.stdout, r.returncode)['status']
+
+
+def login_curto_vencido(conta, agora):
+    try:
+        return json.loads((HOME / PASTA_CLAUDE[conta] / '.credentials.json').read_text())['claudeAiOauth']['expiresAt'] / 1000 <= agora + 30
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
 def login_claude(conta, agora):
     """O passe curto (expiresAt) vence em horas e o Claude renova sozinho; sem o longo (refreshTokenExpiresAt), só entrando de novo."""
     try:
@@ -443,6 +467,25 @@ class Rodada:
             if falha:
                 novo[c] = {'motivo': falha[0], 'ate': round(self.agora + falha[1]) if falha[1] else 0}
         self.e['consulta'] = novo
+
+    def manter_login(self):
+        """No fim da rodada; a próxima já consulta o uso. A tentativa é gravada antes: nunca mais de uma por dia."""
+        dia = self.e.setdefault('uso_diario', {})
+        for c in USO_DIARIO:
+            s = self.s['claude'].get(c)
+            if not s or s['ativa'] or s['bloqueada'] or not s['login'] or self.agora - (dia.get(c) or {}).get('em', 0) < USO_DIARIO_S \
+                    or not login_curto_vencido(c, self.agora):
+                continue
+            dia[c] = {'em': round(self.agora), 'resultado': 'começou'}
+            gravar_estado(self.e)
+            try:
+                dia[c]['resultado'] = usar_conta(c)
+            except Exception as e:
+                dia[c]['resultado'] = f'falhou ({type(e).__name__})'
+            if dia[c]['resultado'] not in ('ok', 'quota', 'rate_limit'):   # recusa por limite não é defeito de login
+                self.registra(f"Não consegui renovar o login do {nome_conta('claude', c)}: {dia[c]['resultado']}. Sem leitura, ela deixa de ser reserva. Tento de novo amanhã.",
+                              avisa=True, chave='login:' + c)
+            gravar_estado(self.e)
 
     def ler(self):
         esc = mt.contas_escolhidas()
@@ -691,6 +734,8 @@ class Rodada:
                       avisados={k: v for k, v in self.e['avisados'].items() if v > self.agora})
         if not self.seco:
             gravar_estado(self.e)
+            if self.cfg['ligado'] and not self.fez:   # rodada com troca ou aviso já gastou tempo: fica para a próxima
+                self.manter_login()
         return self
 
 
@@ -717,6 +762,8 @@ def main(a):
         print(f"  {nome_conta(s['plat'], s['conta']):18} {'em uso ' if s['ativa'] else 'guardada'} "
               + (f"{s['pct']}% ({s['janela']})" if s['pct'] is not None else f"sem leitura recente (última: {s['visto']}%)" if s['visto'] is not None else 'sem leitura')
               + (f", renova {quando(s['reset'])}" if s['reset'] else ''))
+    for c, f in (r.e.get('uso_diario') or {}).items():
+        print(f"  pedido diário no {nome_conta('claude', c)}: {quando(f['em'])}, {f['resultado']}")
     for c, f in (r.e.get('consulta') or {}).items():
         print(f"  consulta do {nome_conta('claude', c)}: {f['motivo']}")
     for t in r.fez:

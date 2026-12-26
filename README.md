@@ -8,7 +8,7 @@
 
 Sua automação pode parar quando uma assinatura atinge a cota, mesmo tendo outra disponível. O EngineBridge é uma ferramenta local para escolher qual motor de IA atende cada etapa e usar uma alternativa declarada quando isso for permitido. Serve para quem mantém bots, scripts e rotinas com Claude Code e Codex. Você define perfis, modelos e esforço; o programa resolve a escolha sem consultar uma IA. Para executar textos, precisa de Python e dos programas autenticados pela assinatura.
 
-**Versão 1.8.8 — núcleo local funcional; integração com os sistemas reais ainda pendente.**
+**Versão 1.8.9 — núcleo local funcional; integração com os sistemas reais ainda pendente.**
 
 [Guia completo](https://inematds.github.io/enginebridge/guia/) · [Arquitetura](docs/ARQUITETURA.md) · [Plano de adoção](docs/ADOCAO.md) · [Referências e revisão Astra](docs/REFERENCIAS.md)
 
@@ -98,6 +98,17 @@ A barra de status mostra `cc:` e `cx:` com a conta do Claude e do Codex de cada 
 2. 🧠 Números e botões: Central, menu **Limites de uso** (grava `~/.config/inema/chaveamento.json`). Sem o arquivo, fica desligado.
 3. ⚙️ Aos 90%, aviso no v3. Aos 98%, os trabalhos novos vão para outra conta do mesmo motor; se nenhuma tiver folga, para o outro motor. Quando o limite renova, volta sozinho.
 4. 🧠 Conta escolhida à mão vale: ele não desfaz a sua escolha.
+5. ⚙️ Uma vez por dia, ele faz um pedido mínimo na conta guardada (`inematds`), pela assinatura, para o Claude renovar o login dela. Isso gasta um pouco da cota dessa conta e não gera cobrança.
+
+**Por que o pedido diário existe:** o login do Claude vale cerca de 8 horas e só o próprio Claude renova, quando a conta é usada. Sem login válido, não dá para consultar o uso; com a leitura velha de mais de 24 horas, a conta deixa de servir de reserva e, no limite, os trabalhos iriam para o Codex.
+
+| O que ele faz | Usa internet | Gasta cota | Gera cobrança |
+|---|---|---|---|
+| Consultar o uso do Claude, a cada 5 minutos | sim | não | não |
+| Ler as sessões do Codex e a trava de cota, a cada 5 minutos | não | não | não |
+| Pedido mínimo na conta guardada, 1 vez por dia | sim | um pouco | não |
+
+O pedido diário só acontece com a troca ligada, a conta guardada e o login vencido. Ele roda sem ferramentas nem ganchos, com o modelo `INEMA_CLAUDE_MENOR` do `modelos.env`. Se falhar, avisa no v3 e tenta de novo no dia seguinte; recusa por limite cheio só fica registrada. As contas liberadas ficam em `USO_DIARIO`, no `scripts/chaveamento`. Para parar tudo, desligue a troca na Central.
 
 ```bash
 scripts/chaveamento --seco     # mostra o uso de cada conta e o que faria, sem mudar nada

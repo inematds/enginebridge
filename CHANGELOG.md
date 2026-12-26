@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.8.9 — 2026-12-26
+
+- **A conta guardada não some mais da troca** (Nei: "pode usar a inematds uma vez por dia"). Uma vez por dia, com o login vencido, o vigia faz um pedido mínimo na `inematds` pela assinatura, e o Claude renova o login dela. Gasta um pouco da cota dessa conta, sem cobrança. Falha avisa no v3.
+- README nos três idiomas explica a troca de conta, o que usa internet, o que gasta cota e por que o pedido diário existe.
+
 ## v1.8.8 — 2026-12-26
 
 - **O vigia de limites enxerga o uso do Claude com os terminais fechados** (Nei: "vc não tem outra maneira de consultar, então faça isso"). A cada 5 minutos, consulta a porcentagem com o login da assinatura, como a barra de status já fazia. Sem chave de API, sem modelo e sem gasto de cota.

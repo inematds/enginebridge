@@ -42,6 +42,8 @@ class Chaveamento(unittest.TestCase):
         m.avisar = self.avisos.append
         self.pedidos, self.resposta = [], None
         self.pedir_real, m.pedir_uso = m.pedir_uso, self.pedir
+        self.usos, self.uso_da = [], lambda c: 'ok'
+        self.usar_real, m.usar_conta = m.usar_conta, lambda c: (self.usos.append(c), self.uso_da(c))[1]
         self.inicio = {}
         m.inicio_de = lambda u: self.inicio.get(u)
         m.time.sleep, sono = (lambda s: None), m.time.sleep
@@ -400,6 +402,60 @@ class Chaveamento(unittest.TestCase):
         self.m.arq_claude('inematds').write_text('{"five_hour": {"utilization": 10}}')
         self.rodar()
         self.assertEqual(self.conta(), 'nei')
+
+    def test_pedido_diario_so_na_guardada_vencida_e_uma_vez_por_dia(self):
+        self.rodar()                                   # sem data de vencimento: não mexe
+        self.login('inematds', 5)
+        self.rodar()                                   # login em dia
+        self.assertEqual(self.usos, [])
+        self.login('nei', -1); self.login('inematds', -1)
+        self.m.Rodada(seco=True).rodar()
+        self.config(ligado=False); self.rodar(); self.config()
+        self.assertEqual(self.usos, [])
+        self.rodar(); self.rodar(300); self.rodar(86000)
+        self.assertEqual(self.usos, ['inematds'])
+        self.rodar(86401)
+        self.assertEqual(self.usos, ['inematds'] * 2)
+        self.assertEqual(self.avisos, [])
+        self.m.mt.trocar_conta('claude', 'inematds')   # em uso: o próprio trabalho renova
+        self.claude('inematds', 10); self.claude('nei', 10)
+        self.rodar(200000)
+        self.assertEqual(len(self.usos), 2)
+
+    def test_pedido_diario_espera_a_rodada_sem_aviso(self):
+        self.login('inematds', -1)
+        self.claude('nei', 91)
+        self.rodar()
+        self.assertEqual((len(self.avisos), self.usos), (1, []))
+        self.rodar(300)
+        self.assertEqual(self.usos, ['inematds'])
+
+    def test_pedido_diario_que_falha_avisa_e_nao_insiste(self):
+        def cai(c):
+            raise self.m.subprocess.TimeoutExpired('claude', 90)
+        self.login('inematds', -1)
+        self.uso_da = cai
+        self.rodar(); self.rodar(300)
+        self.assertEqual((self.usos, len(self.avisos)), (['inematds'], 1))
+        self.assertIn('login', self.avisos[0])
+
+    def test_pedido_diario_usa_a_assinatura_da_conta_certa(self):
+        visto = {}
+        class R:
+            stdout, returncode = '{"type":"result","is_error":false,"result":"ok"}', 0
+        def run(args, **k):
+            visto.update(args=args, **k)
+            return R
+        real, self.m.subprocess.run = self.m.subprocess.run, run
+        self.addCleanup(setattr, self.m.subprocess, 'run', real)
+        os.environ['ANTHROPIC_API_KEY'] = 'x'
+        self.addCleanup(os.environ.pop, 'ANTHROPIC_API_KEY', None)
+        with (self.h / '.config/inema/modelos.env').open('a') as f:
+            f.write('INEMA_CLAUDE_MENOR=claude-sonnet-5-6\n')
+        self.assertEqual(self.usar_real('inematds'), 'ok')
+        self.assertEqual(visto['env']['CLAUDE_CONFIG_DIR'], str(self.h / '.claude-inematds'))
+        self.assertNotIn('ANTHROPIC_API_KEY', visto['env'])
+        self.assertIn('claude-sonnet-5-6', visto['args'])
 
     def test_leitura_mais_nova_da_barra_fica(self):
         self.login('nei')

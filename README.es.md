@@ -8,7 +8,7 @@
 
 Tu automatización puede detenerse cuando una suscripción alcanza su cuota, aunque haya otra disponible. EngineBridge es una herramienta local para elegir qué motor de IA atiende cada etapa y usar una alternativa declarada cuando esté permitido. Está pensada para quienes mantienen bots, scripts y rutinas con Claude Code y Codex. Tú defines los perfiles, modelos y esfuerzo; el programa resuelve la elección sin consultar a una IA. Para ejecutar textos, se necesitan Python y los programas autenticados mediante suscripción.
 
-**Versión 1.8.8 — núcleo local funcional; la integración con los sistemas reales aún está pendiente.**
+**Versión 1.8.9 — núcleo local funcional; la integración con los sistemas reales aún está pendiente.**
 
 [Guía completa](https://inematds.github.io/enginebridge/guia/es/) · [Arquitectura](docs/ARQUITETURA.md) · [Plan de adopción](docs/ADOCAO.md) · [Referencias y revisión de Astra](docs/REFERENCIAS.md)
 
@@ -93,6 +93,30 @@ Cada suscripción de Claude Code queda en una carpeta de inicio de sesión propi
 7. 🧠 Ver y cambiar el motor y la cuenta de cada servicio: `scripts/motor-troca status`, `motor-troca motor <exb|v3|inemaccbot|aventuras|continua|todos> <claude|codex>`; una sola etapa: `motor-troca etapa ag:<sistema> <etapa> <claude|codex> <SUPER|TOPO|EXECUTOR|MENOR> <esfuerzo|nivel>`, `motor-troca conta <claude|codex> <conta>` o `motor-troca tudo <claude|codex> <conta>`. Los mismos botones están en la tarjeta EngineBridge del panel Jarvis (v3). El cambio de cuenta reinicia los bots siempre activos en 3 s; un servicio ocupado se deja fuera y se avisa.
 
 La barra de estado muestra `cc:` y `cx:` con la cuenta de Claude y Codex de cada sesión. Las sesiones y los servicios ya abiertos siguen usando la cuenta anterior hasta reiniciarse. Se usa la cuenta de la carpeta predeterminada cuando no está la variable `CLAUDE_CONFIG_DIR`: con ella, Claude leería otro archivo de estado y perdería los conectores. Los conectores con inicio de sesión propio (MCP) piden iniciar sesión de nuevo en la carpeta nueva.
+
+### Cambiar de cuenta antes de que se acabe el límite
+
+1. ⚙️ El timer `exb-chaveamento` ejecuta `scripts/chaveamento` cada 5 minutos. Consulta en internet el uso de las cuentas de Claude, con el inicio de sesión de la suscripción (sin clave de API, sin modelo, sin gastar cuota), y lee en esta máquina las sesiones de Codex y el bloqueo de cuota. Funciona con todos los terminales cerrados.
+2. 🧠 Números y botones: Central, menú **Limites de uso** (Límites de uso); guarda `~/.config/inema/chaveamento.json`. Sin el archivo, queda desactivado.
+3. ⚙️ Al 90%, aviso en v3. Al 98%, los trabajos nuevos van a otra cuenta del mismo motor; si ninguna tiene margen, al otro motor. Cuando el límite se renueva, vuelve solo.
+4. 🧠 La cuenta elegida a mano se respeta: no deshace tu elección.
+5. ⚙️ Una vez al día, hace una petición mínima en la cuenta de reserva (`inematds`), mediante la suscripción, para que Claude renueve su inicio de sesión. Esto gasta un poco de la cuota de esa cuenta y no genera cobro.
+
+**Por qué existe la petición diaria:** el inicio de sesión de Claude dura unas 8 horas y solo el propio Claude lo renueva, cuando se usa la cuenta. Sin un inicio de sesión válido, no se puede consultar el uso; con una lectura de más de 24 horas de antigüedad, la cuenta deja de servir de reserva y, al llegar al límite, los trabajos irían a Codex.
+
+| Lo que hace | Usa internet | Gasta cuota | Genera cobro |
+|---|---|---|---|
+| Consultar el uso de Claude, cada 5 minutos | sí | no | no |
+| Leer las sesiones de Codex y el bloqueo de cuota, cada 5 minutos | no | no | no |
+| Petición mínima en la cuenta de reserva, 1 vez al día | sí | un poco | no |
+
+La petición diaria solo se hace con el cambio activado, la cuenta en reserva y el inicio de sesión caducado. Se ejecuta sin herramientas ni hooks, con el modelo `INEMA_CLAUDE_MENOR` de `modelos.env`. Si falla, avisa en v3 y vuelve a intentarlo al día siguiente; un rechazo por límite lleno solo queda registrado. Las cuentas autorizadas están en `USO_DIARIO`, en `scripts/chaveamento`. Para detenerlo todo, desactiva el cambio en Central.
+
+```bash
+scripts/chaveamento --seco     # muestra el uso de cada cuenta y lo que haría, sin cambiar nada
+scripts/chaveamento --ver      # última situación guardada
+cp scripts/exb-chaveamento.{service,timer} ~/.config/systemd/user/ && systemctl --user daemon-reload && systemctl --user enable --now exb-chaveamento.timer
+```
 
 ### Inicio de sesión de la segunda cuenta, una sola vez
 
