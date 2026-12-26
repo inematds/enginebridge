@@ -1,0 +1,610 @@
+#!/usr/bin/env python3
+"""chaveamento — vigia o limite das assinaturas e passa os trabalhos novos para outra antes de acabar.
+
+  chaveamento          → uma rodada (timer exb-chaveamento, a cada 5 min)
+  chaveamento --seco   → mostra o que faria, sem trocar, avisar nem gravar
+  chaveamento --ver    → última situação gravada
+
+Decisão do Nei (26/12/2026), detalhes em docs/CHAVEAMENTO-PREVENTIVO.md. Os números e os botões ficam em
+~/.config/inema/chaveamento.json, mudados na Central (menu Limites de uso). Sem o arquivo, fica desligado.
+Só lê registros locais: barra de status do Claude, sessões do Codex e a trava de cota. Não chama modelo nem internet.
+Quem troca é o motor-troca. O que já está rodando não é interrompido.
+"""
+import datetime as dt
+import fcntl
+import hashlib
+import importlib.machinery
+import importlib.util
+import json
+import os
+import re
+import sqlite3
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+
+
+def _motor_troca():
+    arq = str(Path(__file__).resolve().parent / 'motor-troca')
+    car = importlib.machinery.SourceFileLoader('motor_troca', arq)
+    mod = importlib.util.module_from_spec(importlib.util.spec_from_loader('motor_troca', car))
+    car.exec_module(mod)
+    return mod
+
+
+mt = _motor_troca()
+HOME = mt.HOME
+CONFIG = mt.CFG / 'chaveamento.json'
+PASTA = HOME / '.local/state/enginebridge'
+ESTADO = PASTA / 'chaveamento.json'
+COPIAS = PASTA / 'chaveamento-copias'
+PADRAO = {'ligado': False, 'aviso_pct': 90, 'troca_pct': 98, 'longos': 'avisar', 'outro_motor': True, 'voltar': True}
+# Contas que podem receber trabalho. O Codex nei fica de fora: conta banida em 04/11/2026.
+CONTAS = {'claude': ('nei', 'inematds'), 'codex': ('inematds', 'tec')}
+PASTA_CLAUDE = {'nei': '.claude', 'inematds': '.claude-inematds'}
+NOME = {'claude': 'Claude', 'codex': 'Codex'}
+MEDICAO_MAX_S = 1800     # leitura mais velha que isto, na conta em uso, não prova folga
+LIMITE_CURTO_S = 300     # trava curta (429 momentâneo) não é falta de cota
+GUARDADA_MAX_S = 86400   # conta guardada quase não muda: a leitura dela vale por um dia
+SEM_HORA_S = 6 * 3600    # falta de crédito vem sem hora de volta: vale por 6 h, depois tenta de novo
+AVISA = HOME / 'projetos/wifi/scripts/avisa-v3.sh'
+
+
+# ---------- configuração ----------
+def ler_config():
+    """(config, erro). Arquivo ausente = desligado; inválido = desligado, com o motivo."""
+    try:
+        d = json.loads(CONFIG.read_text())
+    except FileNotFoundError:
+        return dict(PADRAO), None
+    except (OSError, ValueError):
+        return dict(PADRAO), 'chaveamento.json ilegível'
+    c = {**PADRAO, **{k: v for k, v in d.items() if k in PADRAO}} if isinstance(d, dict) else dict(PADRAO)
+    a, t = c['aviso_pct'], c['troca_pct']
+    if any(type(c[k]) is not bool for k in ('ligado', 'outro_motor', 'voltar')) or c['longos'] not in ('avisar', 'segurar') \
+            or type(a) is not int or type(t) is not int or not 50 <= a < t <= 100:
+        return dict(PADRAO), 'chaveamento.json com valor inválido'
+    return c, None
+
+
+# ---------- leitura do uso ----------
+def _epoch(v):
+    if isinstance(v, (int, float)):
+        return float(v)
+    try:
+        return dt.datetime.fromisoformat(str(v).replace('Z', '+00:00')).timestamp()
+    except ValueError:
+        return None
+
+
+def _janela(nome, pct, reset, manda, agora):
+    if reset is not None and reset <= agora:   # a janela já renovou depois desta leitura
+        pct, reset = 0, None
+    return {'nome': nome, 'pct': int(float(pct)), 'reset': reset, 'manda': manda}
+
+
+def ler_claude(conta, agora):
+    """(janelas, idade em s). Limite de um modelo só (ex.: Fable) aparece, mas não manda na troca."""
+    suf = '' if conta == 'nei' else '_' + PASTA_CLAUDE[conta]
+    arq = Path(os.environ.get('INEMA_COTA_USO_DIR') or '/tmp') / f'cc_limits_{os.getuid()}{suf}.json'
+    try:
+        j, idade, out = json.loads(arq.read_text()), agora - arq.stat().st_mtime, []
+        for l in j.get('limits') or []:
+            if not isinstance(l.get('percent'), (int, float)):
+                continue
+            k, reset = l.get('kind'), _epoch(l['resets_at']) if l.get('resets_at') else None
+            if k == 'weekly_scoped':
+                modelo = (((l.get('scope') or {}).get('model')) or {}).get('display_name') or 'um modelo'
+                out.append(_janela(f'semana, só {modelo}', l['percent'], reset, False, agora))
+            else:
+                out.append(_janela({'weekly_all': 'semana', 'session': '5 horas', 'five_hour': '5 horas'}.get(k, str(k)), l['percent'], reset, True, agora))
+        for chave, nome in (('seven_day', 'semana'), ('five_hour', '5 horas')):
+            v = j.get(chave)
+            if v and isinstance(v.get('utilization'), (int, float)) and not any(x['nome'] == nome for x in out):
+                out.append(_janela(nome, v['utilization'], _epoch(v['resets_at']) if v.get('resets_at') else None, True, agora))
+        return out, idade
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        return [], None
+
+
+def _volta_codex(texto, quando):
+    """'try again at 3:24 AM' ou 'try again at Dec 25th, 2026 3:24 AM' → epoch, na hora da máquina."""
+    m = re.search(r'try again at (?:([A-Z][a-z]{2}) (\d{1,2})(?:st|nd|rd|th)?, (\d{4}),? )?(\d{1,2}):(\d{2})\s*(AM|PM)\b', texto, re.I)
+    if not m:
+        return quando + 3600
+    try:
+        if m[1]:
+            return dt.datetime.strptime(f'{m[1]} {m[2]} {m[3]} {m[4]}:{m[5]} {m[6].upper()}', '%b %d %Y %I:%M %p').timestamp()
+        h = dt.datetime.strptime(f'{m[4]}:{m[5]} {m[6].upper()}', '%I:%M %p').time()
+        alvo = dt.datetime.combine(dt.datetime.fromtimestamp(quando).date(), h).timestamp()
+        return alvo if alvo > quando - 300 else alvo + 86400
+    except ValueError:
+        return quando + 3600
+
+
+def ler_codex(conta, agora):
+    raiz = HOME / mt.PASTA_CODEX[conta] / 'sessions'
+    try:
+        dias = sorted(raiz.glob('[0-9]*/[0-9]*/[0-9]*'), reverse=True)[:3]
+        arqs = sorted((f for d in dias for f in d.glob('*.jsonl')), key=lambda f: f.stat().st_mtime, reverse=True)[:12]
+    except OSError:
+        return [], None
+    for arq in arqs:
+        try:
+            quando = arq.stat().st_mtime
+            with arq.open('rb') as f:
+                f.seek(max(0, arq.stat().st_size - 96 * 1024))
+                txt = f.read().decode(errors='ignore')
+        except OSError:
+            continue
+        blocos = []
+        for m in re.finditer(r'"rate_limits":(?=\{)', txt):
+            try:
+                blocos.append(json.JSONDecoder().raw_decode(txt, m.end())[0])
+            except ValueError:
+                pass
+        if blocos and isinstance(blocos[-1].get('rate_limit_reached_type'), str):
+            return ([{'nome': 'créditos', 'pct': 100, 'reset': quando + SEM_HORA_S, 'manda': True}] if agora < quando + SEM_HORA_S else []), agora - quando
+        erro = re.findall(r'"message":"((?:[^"\\]|\\.)*)","codex_error_info":"usage_limit_exceeded"', txt)
+        if erro and _volta_codex(erro[-1], quando) > agora:
+            return [{'nome': 'plano', 'pct': 100, 'reset': _volta_codex(erro[-1], quando), 'manda': True}], agora - quando
+        rl = next((b for b in reversed(blocos) if isinstance(b.get('primary'), dict)), None)
+        if not rl:
+            continue
+        out = []
+        for w in (rl.get('primary'), rl.get('secondary')):
+            if isinstance(w, dict) and isinstance(w.get('used_percent'), (int, float)):
+                h = round((w.get('window_minutes') or 0) / 60)
+                out.append(_janela('semana' if h == 168 else f'{h} horas', w['used_percent'], _epoch(w['resets_at']) if w.get('resets_at') else None, True, agora))
+        if out:
+            return out, agora - quando
+    return [], None
+
+
+def ler_trava(plat, conta):
+    """(bloqueio manual, até) da tabela que os robôs usam."""
+    base = HOME / (PASTA_CLAUDE if plat == 'claude' else mt.PASTA_CODEX)[conta]
+    chave = f'{plat}:{base if plat == "claude" else base.resolve()}'
+    db = Path(os.environ.get('INEMA_COTA_DB') or PASTA / 'state.sqlite')
+    if not db.exists():
+        return False, 0
+    try:
+        con = sqlite3.connect(f'file:{db}?mode=ro', uri=True, timeout=5)
+        try:
+            r = con.execute('SELECT blocked, until FROM pools WHERE pool=?', (chave,)).fetchone()
+        finally:
+            con.close()
+        return (bool(r[0]), r[1] or 0) if r else (False, 0)
+    except sqlite3.Error:
+        return False, 0
+
+
+def situacao(plat, conta, ativa, cfg, agora):
+    """pct None = não dá para saber. Dentro da mesma janela o uso só cresce: leitura velha prova que está cheio, nunca que sobra."""
+    janelas, idade = (ler_claude if plat == 'claude' else ler_codex)(conta, agora)
+    manda = [j for j in janelas if j['manda']]
+    pior = max(manda, key=lambda j: j['pct']) if manda else None
+    velha = idade is None or idade > MEDICAO_MAX_S
+    manual, ate = ler_trava(plat, conta)
+    s = {'plat': plat, 'conta': conta, 'ativa': ativa, 'pct': pior and pior['pct'], 'janela': pior and pior['nome'],
+         'reset': pior and pior['reset'], 'idade': idade and round(idade), 'bloqueada': manual, 'janelas': janelas, 'visto': pior and pior['pct']}
+    s['login'] = (HOME / (PASTA_CLAUDE if plat == 'claude' else mt.PASTA_CODEX)[conta] / ('.credentials.json' if plat == 'claude' else 'auth.json')).exists()
+    if ate > agora + (LIMITE_CURTO_S if ativa else 0) and (velha or pior is None or pior['pct'] >= cfg['aviso_pct']):
+        s.update(pct=100, janela='recusa por limite', reset=ate)
+    elif pior and pior['pct'] < cfg['aviso_pct'] and (velha if ativa else idade is None or idade > GUARDADA_MAX_S) and any(j['reset'] for j in manda):
+        s['pct'] = None                       # com todas as janelas já renovadas, 0% vale mesmo velho
+    return s
+
+
+# ---------- textos ----------
+def quando(t):
+    return dt.datetime.fromtimestamp(t).strftime('%d/%m às %H:%M') if t else None
+
+
+def nome_conta(plat, conta):
+    return f"{NOME[plat]} {'inematec' if (plat, conta) == ('codex', 'tec') else conta}"
+
+
+def frase_uso(s):
+    if s['janela'] == 'recusa por limite':
+        return f"{nome_conta(s['plat'], s['conta'])} recusou por limite de uso"
+    return f"{nome_conta(s['plat'], s['conta'])} chegou a {s['pct']}% do limite ({s['janela']})"
+
+
+# ---------- troca de motor, com volta exata ----------
+def _sha(b):
+    return hashlib.sha256(b).hexdigest()
+
+
+def _arquivos():
+    """(id, caminho) dos YAML que o motor-troca edita. O .env do inemaccbot tem segredo: nunca é copiado."""
+    return [(s['id'], s['arquivo']) for s in mt.SERVICOS if s['tipo'] in ('exb', 'yaml-raiz', 'yaml-etapas')] + [(a['id'], a['arquivo']) for a in mt.AGENDADOS]
+
+
+def ha_o_que_trocar(motor):
+    """Existe serviço ou etapa trocável nesse motor?"""
+    return any(mt.ler_motor(mt.POR_ID[i]) == motor for i in mt.TROCAVEIS) or \
+        any(e['trocavel'] and e['motor'] == motor for a in mt.AGENDADOS for e in (mt.etapas_de(a['arquivo']) or []))
+
+
+def trocar_motor(de, para, agora, anota):
+    """`anota(registro)` grava a intenção antes de mexer e o resultado depois. Devolve os serviços a reiniciar."""
+    pasta = COPIAS / dt.datetime.fromtimestamp(agora).strftime('%Y%m%d-%H%M%S')
+    pasta.mkdir(parents=True, exist_ok=True, mode=0o700)
+    antes = {i: (p, p.read_bytes()) for i, p in _arquivos() if p.exists()}
+    env = {i: mt.ler_motor(mt.POR_ID[i]) for i in mt.TROCAVEIS if mt.POR_ID[i]['tipo'] == 'env'}
+    for i, (_, b) in antes.items():             # a cópia vem antes de qualquer mudança
+        (pasta / f'{i}.yaml').write_bytes(b)
+    env = {i: v for i, v in env.items() if v != para}
+    base = {'de': de, 'para': para, 'em': agora, 'env': env, 'falhas': []}
+    anota({**base, 'andamento': True, 'arquivos': {i: {'arquivo': str(p), 'copia': str(pasta / f'{i}.yaml'), 'sha': None} for i, (p, _) in antes.items()}})
+    reinicia, falhas = [], []
+    for i in mt.TROCAVEIS:
+        try:
+            reinicia += mt.trocar_motor(i, para)[1]
+        except (SystemExit, OSError, ValueError) as e:
+            falhas.append(f'{i}: {str(e)[:120]}')
+    for a in mt.AGENDADOS:
+        if a['id'] in antes:
+            try:
+                mt.gravar_etapas(a['arquivo'], para)
+            except (SystemExit, OSError, ValueError) as e:
+                falhas.append(f"{a['id']}: {str(e)[:120]}")
+    arqs = {}
+    for i, (p, b) in antes.items():
+        novo = p.read_bytes()
+        if novo != b:
+            arqs[i] = {'arquivo': str(p), 'copia': str(pasta / f'{i}.yaml'), 'sha': _sha(novo)}
+        else:
+            (pasta / f'{i}.yaml').unlink()
+    anota({**base, 'arquivos': arqs, 'falhas': falhas})
+    return reinicia
+
+
+def voltar_motor(reg):
+    """Devolve cada arquivo igual ao que era. Quem foi mexido depois da troca fica como está."""
+    mantidos, reinicia = [], []
+    for i, a in reg['arquivos'].items():
+        p, c = Path(a['arquivo']), Path(a['copia'])
+        try:
+            if a['sha'] and _sha(p.read_bytes()) != a['sha']:   # sem sha = troca interrompida no meio: volta tudo
+                mantidos.append(i)
+                continue
+            tmp = p.with_suffix(p.suffix + '.chaveamento.tmp')
+            tmp.write_bytes(c.read_bytes())
+            os.chmod(tmp, p.stat().st_mode)
+            os.replace(tmp, p)
+        except OSError:
+            mantidos.append(i)
+    for i, v in reg['env'].items():
+        s = mt.POR_ID[i]
+        if mt.ler_motor(s) == reg['para'] and mt.gravar_motor(s, v):
+            reinicia += s['reinicia']
+    return mantidos, reinicia
+
+
+# ---------- rodada ----------
+def inicio_de(unidade):
+    """Quando o processo atual do serviço começou; None se não está rodando."""
+    r = subprocess.run(['systemctl', '--user', 'show', '--timestamp=unix', '-p', 'ActiveState,ExecMainStartTimestamp', unidade], capture_output=True, text=True, timeout=10)
+    d = dict(l.split('=', 1) for l in r.stdout.splitlines() if '=' in l)
+    v = d.get('ExecMainStartTimestamp', '')
+    return float(v[1:]) if d.get('ActiveState') == 'active' and v.startswith('@') else None
+
+
+def ler_estado():
+    try:
+        d = json.loads(ESTADO.read_text())
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def gravar_estado(d):
+    PASTA.mkdir(parents=True, exist_ok=True, mode=0o700)
+    tmp = ESTADO.with_suffix('.tmp')
+    tmp.write_text(json.dumps(d, ensure_ascii=False, indent=1))
+    os.replace(tmp, ESTADO)
+
+
+def avisar(texto):
+    try:
+        subprocess.run([str(AVISA), texto], capture_output=True, timeout=60, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+
+
+class Rodada:
+    def __init__(self, agora=None, seco=False):
+        self.agora, self.seco = agora or time.time(), seco
+        self.cfg, self.erro = ler_config()
+        self.e = ler_estado()
+        self.e.setdefault('conta', {})
+        self.e.setdefault('historico', [])
+        for k in ('avisados', 'pendentes', 'ultima', 'manual'):
+            self.e.setdefault(k, {})
+        self.fez = []
+
+    def ler(self):
+        esc = mt.contas_escolhidas()
+        self.s = {p: {c: situacao(p, c, c == esc[p], self.cfg, self.agora) for c in dict.fromkeys((*CONTAS[p], *([esc[p]] if esc[p] in mt.CONTAS[p] else [])))} for p in mt.MOTORES}
+        self.ativa = {p: self.s[p].get(esc[p]) for p in mt.MOTORES}
+
+    def cheia(self, s):
+        return bool(s and s['pct'] is not None and s['pct'] >= self.cfg['troca_pct'])
+
+    def folga(self, s):
+        return bool(s and s['login'] and not s['bloqueada'] and s['pct'] is not None and s['pct'] < self.cfg['aviso_pct'])
+
+    def destino(self, plat, fora=None):
+        """Conta com mais folga, sem contar a que está cheia. Só as da lista CONTAS."""
+        l = [self.s[plat][c] for c in CONTAS[plat] if c != fora and self.folga(self.s[plat].get(c))]
+        return min(l, key=lambda s: s['pct']) if l else None
+
+    def registra(self, texto, avisa=None, chave=None, ate=None):
+        """Histórico sempre; aviso no v3 uma vez por chave até a janela renovar."""
+        if chave:
+            if self.e['avisados'].get(chave, 0) > self.agora:
+                return
+            self.e['avisados'][chave] = max(ate or 0, self.agora + 6 * 3600)
+        self.fez.append(texto)
+        self.e['historico'] = [{'em': round(self.agora), 'texto': texto}, *self.e['historico']][:40]
+        if avisa and not self.seco:
+            avisar('⚠ ' + texto)
+
+    def reiniciar(self, unidades):
+        """Reinicia o que está livre; o ocupado (ou o que falhou) fica em pendentes até o processo ser mais novo que a troca."""
+        unidades, pul = list(dict.fromkeys(unidades)), {}
+        if not unidades:
+            return pul
+        for tenta in (1, 2):
+            try:
+                pul = mt.reiniciar(unidades)[1]
+                break
+            except (SystemExit, Exception) as e:
+                pul = {u: f'não reiniciou: {str(e)[:80]}' for u in unidades}
+                if tenta == 1:
+                    time.sleep(1.2)           # o nome da unidade de reinício usa o segundo: duas no mesmo segundo colidem
+        for u in unidades:
+            self.e['pendentes'].pop(u, None)
+        self.e['pendentes'].update({u: {'motivo': m, 'desde': time.time()} for u, m in pul.items()})
+        return pul
+
+    def mudar_conta(self, plat, conta):
+        """Troca a conta e devolve a frase sobre quem ficou para depois e quem vai recusar nela."""
+        antes = {(a['id'], x) for a in mt.agendados() for x in a.get('alertas') or []}
+        unidades = mt.trocar_conta(plat, conta)
+        self.e['ultima'][plat] = conta
+        pul = self.reiniciar(unidades)
+        novos = sorted({f"{a['nome']}, {x.split(':')[0]}" for a in mt.agendados() for x in a.get('alertas') or [] if (a['id'], x) not in antes})
+        t = f" Ocupados agora, passam quando terminarem: {', '.join(pul)}." if pul else ''
+        return t + (f" Sem o conector do Metricool nesta conta, estas etapas não publicam: {'; '.join(novos)}." if novos else '')
+
+    def passar(self, plat, a, d):
+        """Muda de conta com o caminho de volta gravado antes; se a troca falhar, o registro volta ao que era."""
+        orig = self.e['conta'].get(plat)
+        novo = {'de': orig['de'], 'volta': orig['volta']} if orig else {'de': a['conta'], 'volta': a['reset'] or self.agora + SEM_HORA_S}
+        self.e['conta'][plat] = {**novo, 'para': d['conta'], 'em': self.agora}
+        gravar_estado(self.e)
+        try:
+            extra = self.mudar_conta(plat, d['conta'])
+        except (SystemExit, Exception):
+            if mt.contas_escolhidas()[plat] != d['conta']:
+                self.e['conta'].pop(plat)
+                if orig:
+                    self.e['conta'][plat] = orig
+            raise
+        self.e['conta'][plat]['feita'] = True
+        if novo['de'] == d['conta']:
+            self.e['conta'].pop(plat)
+        return extra
+
+    def pendentes(self):
+        """Serviço que estava ocupado na troca: tenta de novo, menos o que já reiniciou por outro motivo."""
+        if not self.e['pendentes'] or self.seco:
+            return
+        falta = []
+        for u, d in list(self.e['pendentes'].items()):
+            ini = inicio_de(u)
+            if ini is None or ini >= d['desde']:   # parado, ou já reiniciou por outro motivo: vai ler a escolha nova
+                self.e['pendentes'].pop(u)
+            else:
+                falta.append(u)
+        if falta:
+            self.reiniciar(falta)
+
+    def escolha_do_nei(self, plat):
+        """Conta trocada por fora daqui: vale a escolha dele. Se ela já estava cheia, não mexo até o limite renovar."""
+        a, ant, r = self.ativa[plat], self.e['ultima'].get(plat), self.e['conta'].get(plat)
+        if a and r and not r.get('feita'):         # a rodada anterior morreu no meio da troca: não foi escolha dele
+            if a['conta'] == r['para']:
+                r['feita'], ant = True, a['conta']
+                self.e['pendentes'].update({u: {'motivo': 'troca interrompida', 'desde': r['em']} for u in mt.SEMPRE_LIGADOS[plat]})
+            else:
+                self.e['conta'].pop(plat)          # não chegou a trocar
+        if a and ant and a['conta'] != ant:
+            self.e['conta'].pop(plat, None)
+            self.e['manual'].pop(plat, None)
+            if a['pct'] is not None and a['pct'] >= self.cfg['aviso_pct']:
+                self.e['manual'][plat] = {'conta': a['conta'], 'ate': a['reset'] or self.agora + SEM_HORA_S}
+        m = self.e['manual'].get(plat)
+        if m and (self.agora >= m['ate'] or not a or a['conta'] != m['conta']):
+            self.e['manual'].pop(plat)
+        self.e['ultima'][plat] = a['conta'] if a else None
+
+    def volta_da_conta(self, plat):
+        r = self.e['conta'].get(plat)
+        if not r:
+            return
+        o = self.s[plat].get(r['de'])
+        if not self.cfg['voltar'] or not o or self.agora < r['em'] + 3600 or not self.livre(o, r.get('volta')):
+            return
+        extra = '' if self.seco else self.mudar_conta(plat, r['de'])
+        self.e['conta'].pop(plat)
+        self.registra(f"{nome_conta(plat, r['de'])} renovou o limite. Os trabalhos novos voltaram para ela.{extra}")
+        self.ler()
+
+    def livre(self, s, volta):
+        """A conta original tem folga: leitura nova diz, ou a janela que encheu já renovou e nada diz o contrário."""
+        if not s['login'] or s['bloqueada'] or (s['pct'] is not None and s['pct'] >= self.cfg['aviso_pct']):
+            return False
+        nova = s['idade'] is not None and s['idade'] <= MEDICAO_MAX_S
+        return (nova and s['pct'] is not None) or self.agora > (volta or 0) + 60
+
+    def volta_do_motor(self):
+        r = self.e.get('motor')
+        if not r:
+            return
+        if r.get('andamento') and not self.seco:   # a rodada anterior morreu no meio: desfaz e decide de novo
+            mantidos, reinicia = voltar_motor(r)
+            self.reiniciar(reinicia)
+            self.e.pop('motor')
+            self.registra('Uma troca de motor parou no meio. Desfiz e vou conferir de novo.' + (f" Não consegui restaurar: {', '.join(mantidos)}." if mantidos else ''), avisa=bool(mantidos))
+            return
+        def nosso(a):
+            try:
+                return _sha(Path(a['arquivo']).read_bytes()) == a['sha']
+            except OSError:
+                return False
+        if not any(nosso(a) for a in r['arquivos'].values()) and not any(mt.ler_motor(mt.POR_ID[i]) == r['para'] for i in r['env']):
+            self.e.pop('motor')                # voltou tudo à mão: não há o que desfazer, e não troco de novo até renovar
+            self.e['motor_manual'] = {'de': r['de'], 'ate': r['volta']}
+            return
+        if (not self.cfg['voltar'] and not self.cheia(self.ativa[r['para']])) or self.agora < r['em'] + 3600:
+            return                             # sem a volta sozinha, só volta se o motor de agora encher
+        s = self.ativa[r['de']]
+        if not s or not self.livre(s, r.get('volta')):
+            return
+        mantidos = []
+        if not self.seco:
+            mantidos, reinicia = voltar_motor(r)
+            self.reiniciar(reinicia)
+        self.e.pop('motor')
+        self.registra(f"{NOME[r['de']]} renovou o limite. Os trabalhos que estavam no {NOME[r['para']]} voltaram para ele."
+                      + (f" Ficaram no {NOME[r['para']]}, porque foram mexidos depois: {', '.join(mantidos)}." if mantidos else ''), avisa=bool(mantidos))
+
+    def plataforma(self, plat):
+        a, outro = self.ativa[plat], 'codex' if plat == 'claude' else 'claude'
+        if not a or a['pct'] is None or a['bloqueada'] or a['pct'] < self.cfg['aviso_pct']:
+            return
+        d = self.destino(plat, a['conta'])
+        ja = self.e.get('motor')
+        mm = self.e.get('motor_manual')
+        if mm and self.agora >= mm['ate']:
+            self.e.pop('motor_manual')
+            mm = None
+        a_mao = bool(mm and mm['de'] == plat)
+        do = self.destino(outro) if self.cfg['outro_motor'] and not ja and not a_mao and ha_o_que_trocar(plat) else None
+        renova = f" Renova {quando(a['reset'])}." if a['reset'] else ''
+        ch = f"{plat}:{a['conta']}"
+        if ja and ja['de'] == plat and not d:
+            return                             # os trabalhos já estão no outro motor
+        if plat in self.e['manual']:
+            self.registra(f"{frase_uso(a)}. Você escolheu esta conta à mão, então não troco até o limite renovar.{renova}", avisa=True, chave=ch + ':manual', ate=a['reset'])
+            return
+        if not self.cheia(a):
+            prox = f"passo sozinho para a conta {nome_conta(plat, d['conta'])} ({d['pct']}% usada)" if d else \
+                f"passo os trabalhos para o {nome_conta(outro, do['conta'])} ({do['pct']}% usado)" if do else 'não há para onde passar: nenhuma outra conta tem folga'
+            seg = ' Trabalhos longos novos ficam esperando.' if self.cfg['longos'] == 'segurar' else ''
+            self.registra(f"{frase_uso(a)}.{renova}{seg} Aos {self.cfg['troca_pct']}%, {prox}.", avisa=True, chave=ch + ':aviso', ate=a['reset'])
+            return
+        try:
+            if d:
+                extra = '' if self.seco else self.passar(plat, a, d)
+                self.registra(f"{frase_uso(a)}. Passei os trabalhos novos para a conta {nome_conta(plat, d['conta'])} ({d['pct']}% usada).{renova}{extra}", avisa=True)
+                if not self.seco:
+                    self.ler()
+            elif do:
+                falhas, ocup = [], ''
+                if not self.seco:
+                    if not do['ativa']:
+                        self.passar(outro, self.ativa[outro], do)
+                    def anota(reg):
+                        self.e['motor'] = {**reg, 'volta': a['reset'] or self.agora + SEM_HORA_S}
+                        self.e['pendentes'].update({u: {'motivo': 'troca de motor', 'desde': time.time()} for i in reg['env'] for u in mt.POR_ID[i]['reinicia']})
+                        gravar_estado(self.e)
+                    reinicia = trocar_motor(plat, outro, self.agora, anota)
+                    falhas = self.e['motor']['falhas']
+                    pul = self.reiniciar(reinicia)
+                    ocup = f" Ocupados agora, passam quando terminarem: {', '.join(pul)}." if pul else ''
+                    self.ler()
+                self.registra(f"{frase_uso(a)} e nenhuma outra conta do {NOME[plat]} tem folga. Passei os trabalhos para o {nome_conta(outro, do['conta'])}.{renova}{ocup}"
+                              + (f" Não consegui trocar: {'; '.join(falhas)}." if falhas else ''), avisa=True)
+            else:
+                self.registra(f"{frase_uso(a)} e {f'você devolveu os trabalhos ao {NOME[plat]} à mão' if a_mao else 'não há outra conta com folga'}. Não troquei nada: os trabalhos esperam o limite renovar.{renova}", avisa=True, chave=ch + ':semsaida', ate=a['reset'])
+        except (SystemExit, Exception) as e:      # nunca derruba a rodada: avisa e tenta de novo na próxima
+            self.registra(f"{frase_uso(a)}. Tentei passar para outra conta e não consegui: {str(e)[:200]}", avisa=True, chave=ch + ':erro', ate=self.agora + 3600)
+            self.ler()
+
+    def protege(self, nome, f, *a):
+        """Um passo que falha avisa e não impede os outros."""
+        try:
+            f(*a)
+        except (SystemExit, Exception) as e:
+            self.registra(f'Limites de uso, {nome} falhou: {str(e)[:200]}. Tento de novo na próxima conferência.', avisa=True, chave='falha:' + nome)
+            self.ler()
+
+    def segurar(self):
+        if self.cfg['longos'] != 'segurar':
+            return None
+        et = next((e for e in (mt.etapas_de(mt.AG_POR_ID['continua']['arquivo']) or []) if e['etapa'] == 'retomada'), None)
+        s = et and self.ativa.get(et['motor'])
+        return f"{frase_uso(s)}: trabalho longo espera" if s and s['pct'] is not None and s['pct'] >= self.cfg['aviso_pct'] else None
+
+    def rodar(self):
+        self.ler()
+        if self.cfg['ligado']:
+            for p in mt.MOTORES:
+                self.escolha_do_nei(p)
+            self.protege('reinício', self.pendentes)
+            for p in mt.MOTORES:
+                self.protege(f'volta:{p}', self.volta_da_conta, p)
+            self.protege('volta:motor', self.volta_do_motor)
+            for p in mt.MOTORES:
+                self.plataforma(p)
+        else:
+            self.e['ultima'], self.e['manual'] = {}, {}
+            self.e.pop('motor_manual', None)
+        self.e.update(em=round(self.agora), ligado=self.cfg['ligado'], erro=self.erro, segurar=self.segurar() if self.cfg['ligado'] else None,
+                      contas=[s for p in mt.MOTORES for s in self.s[p].values()],
+                      avisados={k: v for k, v in self.e['avisados'].items() if v > self.agora})
+        if not self.seco:
+            gravar_estado(self.e)
+        return self
+
+
+def main(a):
+    if a and a[0] in ('-h', '--help'):
+        print(__doc__)
+        return 0
+    if a == ['--ver']:
+        print(json.dumps(ler_estado(), ensure_ascii=False, indent=1))
+        return 0
+    if a and a != ['--seco']:
+        print('uso: chaveamento [--seco|--ver]', file=sys.stderr)
+        return 2
+    PASTA.mkdir(parents=True, exist_ok=True, mode=0o700)
+    with (PASTA / 'chaveamento.lock').open('w') as trava:
+        try:
+            fcntl.flock(trava, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            print('outra rodada em andamento')
+            return 0
+        r = Rodada(seco=bool(a)).rodar()
+    print(('SECO · ' if a else '') + ('ligado' if r.cfg['ligado'] else 'desligado') + (f' · {r.erro}' if r.erro else ''))
+    for s in r.e['contas']:
+        print(f"  {nome_conta(s['plat'], s['conta']):18} {'em uso ' if s['ativa'] else 'guardada'} "
+              + (f"{s['pct']}% ({s['janela']})" if s['pct'] is not None else f"sem leitura recente (última: {s['visto']}%)" if s['visto'] is not None else 'sem leitura')
+              + (f", renova {quando(s['reset'])}" if s['reset'] else ''))
+    for t in r.fez:
+        print('  →', t)
+    if not r.fez:
+        print('  → nada a fazer')
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

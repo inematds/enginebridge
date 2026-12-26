@@ -8,7 +8,7 @@
 
 Sua automação pode parar quando uma assinatura atinge a cota, mesmo tendo outra disponível. O EngineBridge é uma ferramenta local para escolher qual motor de IA atende cada etapa e usar uma alternativa declarada quando isso for permitido. Serve para quem mantém bots, scripts e rotinas com Claude Code e Codex. Você define perfis, modelos e esforço; o programa resolve a escolha sem consultar uma IA. Para executar textos, precisa de Python e dos programas autenticados pela assinatura.
 
-**Versão 1.7.7 — núcleo local funcional; integração com os sistemas reais ainda pendente.**
+**Versão 1.8.7 — núcleo local funcional; integração com os sistemas reais ainda pendente.**
 
 [Guia completo](https://inematds.github.io/enginebridge/guia/) · [Arquitetura](docs/ARQUITETURA.md) · [Plano de adoção](docs/ADOCAO.md) · [Referências e revisão Astra](docs/REFERENCIAS.md)
 
@@ -60,6 +60,7 @@ Este kit serve para definir qual IA atende cada etapa da sua automação e usar 
 
 - **[Troca de conta do Claude](scripts/claude-conta)**: alterna entre duas contas e mostra login, uso e sessões abertas; os nomes são fixos e pedem adaptação, no Linux.
 - **[Painel de troca por serviço](scripts/motor-troca)**: mostra e troca motor e conta de cada serviço; a lista é a dos sistemas do INEMA e serve de modelo para adaptar.
+- **[Vigia de limites](scripts/chaveamento)**: a cada 5 minutos confere quanto cada conta já usou, avisa aos 90% e passa os trabalhos novos para outra conta aos 98%; os números e o liga/desliga ficam num arquivo.
 - **[Exemplos de uso](examples/)**: mostram como um programa em Python e um script de terminal consultam a escolha, sem chamar IA.
 - **[Testes automáticos](tests/test_bridge.py)**: conferem escolha, troca por cota, bloqueios e erros com programas fictícios, sem gastar assinatura.
 - **[Documentos de apoio](docs/)**: explicam a arquitetura, o plano para adotar aos poucos e as ideias futuras, ainda não prontas.
@@ -90,6 +91,19 @@ Cada assinatura do Claude Code fica numa pasta própria de login: a primeira na 
 7. 🧠 Ver e trocar motor e conta de cada serviço: `scripts/motor-troca status`, `motor-troca motor <exb|v3|inemaccbot|aventuras|continua|todos> <claude|codex>`; uma etapa só: `motor-troca etapa ag:<sistema> <etapa> <claude|codex> <SUPER|TOPO|EXECUTOR|MENOR> <esforço|nivel>`, `motor-troca conta <claude|codex> <conta>` ou `motor-troca tudo <claude|codex> <conta>`. Os mesmos botões ficam no card EngineBridge do painel Jarvis (v3). Troca de conta reinicia os bots sempre ligados em 3 s; serviço ocupado fica de fora e é avisado.
 
 A barra de status mostra `cc:` e `cx:` com a conta do Claude e do Codex de cada sessão. Sessões e serviços já abertos continuam na conta antiga até reiniciar. A conta da pasta padrão é usada sem a variável `CLAUDE_CONFIG_DIR`: com ela, o Claude leria outro arquivo de estado e perderia conectores. Conectores com login próprio (MCP) pedem login de novo na pasta nova.
+
+### Trocar de conta antes de o limite acabar
+
+1. ⚙️ O timer `exb-chaveamento` roda `scripts/chaveamento` a cada 5 minutos. Ele lê só registros locais: a barra de status do Claude, as sessões do Codex e a trava de cota.
+2. 🧠 Números e botões: Central, menu **Limites de uso** (grava `~/.config/inema/chaveamento.json`). Sem o arquivo, fica desligado.
+3. ⚙️ Aos 90%, aviso no v3. Aos 98%, os trabalhos novos vão para outra conta do mesmo motor; se nenhuma tiver folga, para o outro motor. Quando o limite renova, volta sozinho.
+4. 🧠 Conta escolhida à mão vale: ele não desfaz a sua escolha.
+
+```bash
+scripts/chaveamento --seco     # mostra o uso de cada conta e o que faria, sem mudar nada
+scripts/chaveamento --ver      # última situação gravada
+cp scripts/exb-chaveamento.{service,timer} ~/.config/systemd/user/ && systemctl --user daemon-reload && systemctl --user enable --now exb-chaveamento.timer
+```
 
 ### Login da segunda conta, uma vez só
 

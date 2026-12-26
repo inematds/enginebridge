@@ -1,6 +1,23 @@
 # Proposta: chaveamento preventivo por consumo de cota
 
-Registrado a pedido do Nei em 16/11/2026. **Ideia para discutir; não implementada nem ativada.** Os percentuais abaixo representam cota consumida, não cota restante. Nenhuma mudança em serviços, configuração global ou assinaturas foi autorizada por esta anotação.
+## Decidido em 26/12/2026
+
+O Nei aprovou: "pode ativar o 90-98, mas veja nos paineis um lugar pra mim mexer nestes numeros e ligar ou desligar". Como ficou (`scripts/chaveamento`, timer `exb-chaveamento` a cada 5 min):
+
+- **Números e botões:** `~/.config/inema/chaveamento.json`, mudado na Central (menu Limites de uso). Nunca no `modelos.env`.
+- **Qual limite manda:** semana geral e janela de 5 horas. Limite de um modelo só (ex.: Fable) aparece no painel e não dispara troca.
+- **Leitura:** só dos registros locais (barra de status do Claude, sessões do Codex) e da trava de cota. Nenhuma consulta à internet. Leitura com mais de 30 min da conta em uso (ou de um dia, na conta guardada) = desconhecida: não dispara nada; se a conta recusar por cota, a trava dispara a troca.
+- **Aos 90%:** avisa uma vez por conta e janela. Opção de segurar trabalhos longos (as sessões que o vigia `continua` abre); começa em "só avisar", até o Nei escolher.
+- **Aos 98%:** 1) outra conta do mesmo motor, com folga; 2) se nenhuma tiver, o outro motor (botão próprio), com cópia exata dos arquivos para voltar igual; 3) sem destino, não troca e avisa.
+- **Volta:** sozinha quando a janela da conta original renova (botão próprio). Se o Nei trocar à mão no meio, vale a escolha dele: se a conta escolhida já estava cheia, nada muda até ela renovar.
+- **Codex nei nunca é destino** (conta banida em 04/11/2026).
+- **Não muda:** o que já está rodando, terminais abertos, imagem e API. Tradutor, crítico e revisor seguem a troca de conta, mas não a de motor (ficam no `modelos.env`).
+
+O texto abaixo é a proposta original, de 16/11/2026.
+
+---
+
+Registrado a pedido do Nei em 16/11/2026. Os percentuais abaixo representam cota consumida, não cota restante. Nenhuma mudança em serviços, configuração global ou assinaturas foi autorizada por esta anotação.
 
 ## Faixas propostas pelo Nei
 

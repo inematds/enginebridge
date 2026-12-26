@@ -1,0 +1,333 @@
+"""Vigia de limites (scripts/chaveamento) numa casa falsa: nenhuma conta, serviço ou aviso real é tocado."""
+import importlib.machinery
+import importlib.util
+import json
+import os
+import sqlite3
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+SCRIPT = Path(__file__).resolve().parents[1] / 'scripts/chaveamento'
+IA = "versao: 1\netapas:\n  roteiro:\n    # comentário\n    tipo: assinatura\n    motor: claude\n    modelo: claude-opus-5-6\n    esforco: low\n    capacidade: texto\n  capa:\n    tipo: assinatura\n    motor: codex\n    modelo: gpt-6.2-sol\n    esforco: low\n    capacidade: imagem\n"
+
+
+class Chaveamento(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.h = h = Path(self.tmp.name)
+        self.agora = time.time()
+        for k, v in {'MOTOR_TROCA_HOME': str(h), 'MOTOR_TROCA_SECO': '1', 'INEMA_COTA_USO_DIR': str(h / 'uso'), 'INEMA_COTA_DB': str(h / 'cota.sqlite')}.items():
+            ant = os.environ.get(k)
+            os.environ[k] = v
+            self.addCleanup(lambda k=k, ant=ant: os.environ.pop(k, None) if ant is None else os.environ.__setitem__(k, ant))
+        self.addCleanup(self.tmp.cleanup)
+        arqs = {'projetos/enginebridge/config/enginebridge.yaml': 'global:\n  motor_preferido: claude\n', 'projetos/openpcbotv3/config/agentes-ia.yaml': 'motor: claude  # v3\n',
+                'projetos/inemaccbot/.env': 'TOKEN=segredo\nMOTOR_PADRAO=claude\n', 'projetos/aventurasinemavideo/auto/ia.yaml': IA, 'projetos/imobviral/auto/ia.yaml': IA,
+                'projetos/wifi/continua/ia.yaml': IA.replace('roteiro', 'retomada').replace('capacidade: texto', 'capacidade: agente'),
+                '.config/inema/modelos.env': 'INEMA_CLAUDE_EXECUTOR=claude-opus-5-6\nINEMA_CODEX_EXECUTOR=gpt-6.2-sol\nINEMA_CODEX_EXECUTOR_EFFORT=medium\n',
+                '.config/inema/claude-conta.env': 'CONTA=nei\n', '.config/inema/codex-conta.env': f'CODEX_HOME={h}/.codex-2\n',
+                '.claude/.credentials.json': '{}', '.claude-inematds/.credentials.json': '{}', '.codex/auth.json': '{}', '.codex-2/auth.json': '{}', '.codex-tec/auth.json': '{}'}
+        for p, t in arqs.items():
+            (h / p).parent.mkdir(parents=True, exist_ok=True)
+            (h / p).write_text(t)
+        (h / 'uso').mkdir()
+        car = importlib.machinery.SourceFileLoader('chaveamento_t', str(SCRIPT))
+        self.m = m = importlib.util.module_from_spec(importlib.util.spec_from_loader('chaveamento_t', car))
+        car.exec_module(m)
+        self.avisos, self.reinicios = [], []
+        m.avisar = self.avisos.append
+        self.inicio = {}
+        m.inicio_de = lambda u: self.inicio.get(u)
+        m.time.sleep, sono = (lambda s: None), m.time.sleep
+        self.addCleanup(setattr, m.time, 'sleep', sono)
+        m.mt.reiniciar = lambda u: (self.reinicios.append(list(u)), (list(u), {}))[1]
+
+        def conta(plat, c):
+            if plat == 'claude':
+                (h / '.config/inema/claude-conta.env').write_text(f'CONTA={c}\n')
+            else:
+                (h / '.config/inema/codex-conta.env').write_text(f'CODEX_HOME={h}/{m.mt.PASTA_CODEX[c]}\n')
+            return ['openpcbotv3']
+        m.mt.trocar_conta = conta
+        self.config()
+        self.claude('nei', 20)
+        self.claude('inematds', 30)
+        self.codex('inematds', 10)
+        self.codex('tec', 40)
+
+    def config(self, **k):
+        self.m.CONFIG.write_text(json.dumps({**self.m.PADRAO, 'ligado': True, **k}))
+
+    def claude(self, conta, semana, cinco=0, modelo=0, idade=0, reset=86400):
+        iso = lambda s: time.strftime('%Y-%m-%dT%H:%M:%S+00:00', time.gmtime(self.agora + s))
+        lim = [{'kind': 'weekly_all', 'percent': semana, 'resets_at': iso(reset)}, {'kind': 'session', 'percent': cinco, 'resets_at': iso(3600)},
+               {'kind': 'weekly_scoped', 'percent': modelo, 'resets_at': iso(reset), 'scope': {'model': {'display_name': 'Fable'}}}]
+        arq = self.h / 'uso' / f"cc_limits_{os.getuid()}{'' if conta == 'nei' else '_.claude-inematds'}.json"
+        arq.write_text(json.dumps({'limits': lim}))
+        os.utime(arq, (self.agora - idade,) * 2)
+
+    def codex(self, conta, pct, idade=0):
+        arq = self.h / self.m.mt.PASTA_CODEX[conta] / 'sessions/2026/12/26/r.jsonl'
+        arq.parent.mkdir(parents=True, exist_ok=True)
+        arq.write_text(json.dumps({'x': 1}) + '\n{"rate_limits":' + json.dumps({'primary': {'used_percent': pct, 'window_minutes': 10080, 'resets_at': self.agora + 86400}}) + '}\n{"rate_limits":{"limit_id":"premium","primary":null}}\n')
+        os.utime(arq, (self.agora - idade,) * 2)
+
+    def rodar(self, depois=0, **k):
+        return self.m.Rodada(self.agora + depois, **k).rodar()
+
+    def conta(self, plat='claude'):
+        return self.m.mt.contas_escolhidas()[plat]
+
+    def test_folga_nao_faz_nada_e_limite_de_um_modelo_nao_manda(self):
+        self.claude('nei', 20, modelo=100)
+        self.assertEqual(self.rodar().fez, [])
+        self.assertEqual((self.conta(), self.avisos), ('nei', []))
+
+    def test_90_avisa_uma_vez_e_nao_troca(self):
+        self.claude('nei', 91)
+        self.rodar(); self.rodar(300)
+        self.assertEqual(len(self.avisos), 1)
+        self.assertIn('91%', self.avisos[0])
+        self.assertIn('Claude inematds', self.avisos[0])
+        self.assertEqual(self.conta(), 'nei')
+
+    def test_98_troca_para_a_outra_conta_e_volta_quando_renova(self):
+        self.claude('nei', 98, reset=7200)
+        self.rodar()
+        self.assertEqual(self.conta(), 'inematds')
+        self.assertEqual(self.reinicios, [['openpcbotv3']])
+        self.rodar(600)
+        self.assertEqual((self.conta(), len(self.avisos)), ('inematds', 1))
+        self.rodar(7300)                       # a janela da nei renovou; a leitura dela é velha
+        self.assertEqual((self.conta(), len(self.avisos)), ('nei', 1))
+        self.assertNotIn('claude', self.m.ler_estado()['conta'])
+
+    def test_troca_a_mao_vale_mais_que_a_volta(self):
+        self.claude('nei', 99, reset=7200)
+        self.rodar()
+        self.m.mt.trocar_conta('claude', 'nei')     # ainda em 99%: ele quis assim
+        self.rodar(300); self.rodar(600)
+        self.assertEqual((self.conta(), self.m.ler_estado()['conta']), ('nei', {}))
+        self.assertEqual(len([a for a in self.avisos if 'à mão' in a]), 1)
+        self.claude('nei', 99, reset=90000)          # renovou e encheu de novo: volta a valer o automático
+        self.agora += 7300; self.claude('nei', 99, reset=90000); self.claude('inematds', 30)
+        self.rodar()
+        self.assertEqual(self.conta(), 'inematds')
+
+    def test_cinco_horas_tambem_manda(self):
+        self.claude('nei', 20, cinco=99)
+        self.rodar()
+        self.assertEqual(self.conta(), 'inematds')
+
+    def test_leitura_velha_nao_prova_folga_mas_a_recusa_troca(self):
+        self.claude('nei', 40, idade=7200)
+        r = self.rodar()
+        self.assertIsNone(r.ativa['claude']['pct'])
+        self.assertEqual(r.fez, [])
+        with sqlite3.connect(self.h / 'cota.sqlite') as db:
+            db.execute('CREATE TABLE pools (pool TEXT PRIMARY KEY, blocked INTEGER DEFAULT 0, until REAL DEFAULT 0, owner TEXT, lease REAL DEFAULT 0)')
+            db.execute('INSERT INTO pools(pool, until) VALUES (?, ?)', (f'claude:{self.h}/.claude', self.agora + 9000))
+        self.rodar(300)
+        self.assertEqual(self.conta(), 'inematds')
+        self.assertIn('recusou', self.avisos[0])
+
+    def test_sem_outra_conta_passa_ao_codex_e_volta_igual(self):
+        arqs = [p for _, p in self.m._arquivos() if p.exists()]
+        antes = {p: p.read_bytes() for p in arqs}
+        self.claude('nei', 99, reset=7200); self.claude('inematds', 95)
+        # o exb real troca por outro programa; na casa falsa o motor-troca edita a linha
+        self.rodar()
+        self.assertEqual(self.conta(), 'nei')
+        imob = (self.h / 'projetos/imobviral/auto/ia.yaml').read_text()
+        self.assertIn('motor: codex\n    modelo: EXECUTOR', imob)
+        self.assertIn('MOTOR_PADRAO=codex', (self.h / 'projetos/inemaccbot/.env').read_text())
+        self.assertFalse([p for p in self.m.COPIAS.rglob('*') if p.is_file() and b'segredo' in p.read_bytes()])
+        self.assertNotIn('segredo', self.m.ESTADO.read_text())
+        mexido = self.h / 'projetos/aventurasinemavideo/auto/ia.yaml'
+        mexido.write_text(mexido.read_text() + '# mexido depois\n')
+        self.claude('nei', 99, reset=7200)
+        self.rodar(7300)
+        for p in arqs:
+            if p != mexido:
+                self.assertEqual(p.read_bytes(), antes[p], p)
+        self.assertIn('# mexido depois', mexido.read_text())
+        self.assertIn('MOTOR_PADRAO=claude', (self.h / 'projetos/inemaccbot/.env').read_text())
+        self.assertNotIn('motor', self.m.ler_estado())
+
+    def test_outro_motor_desligado_ou_sem_folga_so_avisa(self):
+        self.claude('nei', 99); self.claude('inematds', 95)
+        self.config(outro_motor=False)
+        self.rodar(); self.rodar(300)
+        self.assertEqual(len(self.avisos), 1)
+        self.assertIn('Não troquei nada', self.avisos[0])
+        self.assertIn('motor: claude', (self.h / 'projetos/imobviral/auto/ia.yaml').read_text())
+
+    def test_codex_nei_nunca_e_destino(self):
+        self.codex('inematds', 99); self.codex('tec', 99); self.codex('nei', 0)
+        self.config(outro_motor=False)
+        self.rodar()
+        self.assertEqual(self.conta('codex'), 'inematds')
+
+    def test_desligado_ou_invalido_nao_age(self):
+        self.claude('nei', 100)
+        for c in ({'ligado': False}, {'aviso_pct': 98, 'troca_pct': 90}, {'troca_pct': '98'}, {'longos': 'x'}):
+            self.config(**c)
+            self.assertEqual(self.rodar().fez, [])
+        self.assertTrue(self.m.ler_estado()['erro'])
+        self.m.CONFIG.unlink()
+        self.assertEqual(self.rodar().fez, [])
+        self.assertEqual((self.conta(), self.avisos), ('nei', []))
+
+    def test_segurar_longos_so_quando_pedido(self):
+        self.claude('nei', 92)
+        self.assertIsNone(self.rodar().e['segurar'])
+        self.config(longos='segurar')
+        self.assertIn('trabalho longo espera', self.rodar().e['segurar'])
+        self.claude('nei', 50)
+        self.assertIsNone(self.rodar().e['segurar'])
+
+    def test_seco_nao_grava_nem_troca_nem_avisa(self):
+        self.claude('nei', 99)
+        r = self.rodar(seco=True)
+        self.assertEqual(len(r.fez), 1)
+        self.assertEqual((self.conta(), self.avisos, self.m.ESTADO.exists()), ('nei', [], False))
+
+    def test_falha_na_troca_avisa_e_nao_registra_troca(self):
+        self.claude('nei', 99)
+        def quebra(*a):
+            raise SystemExit('claude-conta recusou: sem login')
+        self.m.mt.trocar_conta = quebra
+        self.rodar(); self.rodar(300)
+        self.assertEqual(len(self.avisos), 1)
+        self.assertIn('não consegui', self.avisos[0])
+        self.assertEqual(self.m.ler_estado()['conta'], {})
+
+
+    def test_volta_que_falha_avisa_e_nao_para_o_resto(self):
+        self.claude('nei', 99, reset=7200)
+        self.rodar()
+        certo = self.m.mt.trocar_conta
+        def quebra(plat, c):
+            if plat == 'claude':
+                raise SystemExit('sem login')
+            return certo(plat, c)
+        self.m.mt.trocar_conta = quebra
+        self.agora += 7300
+        self.codex('inematds', 99); self.codex('tec', 10)
+        self.rodar()
+        self.assertEqual((self.conta(), self.conta('codex')), ('inematds', 'tec'))
+        self.assertTrue([a for a in self.avisos if 'falhou' in a])
+        self.assertIn('claude', self.m.ler_estado()['conta'])
+        self.m.mt.trocar_conta = certo
+        self.rodar(300)
+        self.assertEqual(self.conta(), 'nei')
+
+    def test_reinicio_que_falha_mantem_a_volta_e_tenta_de_novo(self):
+        certo = self.m.mt.reiniciar
+        def quebra(u):
+            raise SystemExit('systemd-run')
+        self.m.mt.reiniciar = quebra
+        self.inicio['openpcbotv3'] = self.agora - 9000
+        self.claude('nei', 99, reset=7200)
+        self.rodar()
+        e = self.m.ler_estado()
+        self.assertEqual((self.conta(), e['conta']['claude']['de'], list(e['pendentes'])), ('inematds', 'nei', ['openpcbotv3']))
+        self.m.mt.reiniciar = certo
+        self.rodar(300)
+        self.assertEqual((self.reinicios, self.m.ler_estado()['pendentes']), ([['openpcbotv3']], {}))
+
+    def test_bot_ocupado_na_troca_de_motor_reinicia_depois(self):
+        self.claude('nei', 99); self.claude('inematds', 99)
+        certo = self.m.mt.reiniciar
+        self.m.mt.reiniciar = lambda u: ([], {x: '1 tarefa rodando' for x in u})
+        self.inicio['inemaccbot'] = self.agora - 9000
+        self.rodar()
+        self.assertIn('inemaccbot', self.avisos[0])
+        self.rodar(300)
+        self.assertIn('inemaccbot', self.m.ler_estado()['pendentes'])
+        self.m.mt.reiniciar = certo
+        self.rodar(600)
+        self.assertEqual((self.reinicios, self.m.ler_estado()['pendentes'], len(self.avisos)), ([['inemaccbot']], {}, 1))
+
+    def test_troca_de_motor_interrompida_se_desfaz(self):
+        arqs = {p: p.read_bytes() for _, p in self.m._arquivos() if p.exists()}
+        self.claude('nei', 99); self.claude('inematds', 99)
+        certo = self.m.mt.gravar_etapas
+        def morre(arq, motor):
+            certo(arq, motor)
+            raise KeyboardInterrupt
+        self.m.mt.gravar_etapas = morre
+        with self.assertRaises(KeyboardInterrupt):
+            self.rodar()
+        self.assertTrue(self.m.ler_estado()['motor']['andamento'])
+        self.m.mt.gravar_etapas = certo
+        self.claude('nei', 10)
+        self.rodar(300)
+        self.assertEqual({p: p.read_bytes() for p in arqs}, arqs)
+        self.assertNotIn('motor', self.m.ler_estado())
+
+    def test_falta_de_credito_tem_validade(self):
+        arq = self.h / '.codex-tec/sessions/2026/12/26/r.jsonl'
+        arq.write_text('{"rate_limits":{"primary":null,"rate_limit_reached_type":"workspace_owner_credits_depleted"}}\n')
+        os.utime(arq, (self.agora,) * 2)
+        self.assertEqual(self.rodar(3600).s['codex']['tec']['pct'], 100)
+        self.assertIsNone(self.rodar(7 * 3600).s['codex']['tec']['pct'])
+
+    def test_conta_guardada_com_leitura_de_dias_nao_e_destino(self):
+        self.claude('nei', 99); self.claude('inematds', 30, idade=2 * 86400)
+        self.config(outro_motor=False)
+        self.rodar()
+        self.assertEqual(self.conta(), 'nei')
+
+    def test_recusa_nao_volta_antes_da_hora_por_leitura_velha(self):
+        self.claude('nei', 40, idade=7200)
+        with sqlite3.connect(self.h / 'cota.sqlite') as db:
+            db.execute('CREATE TABLE pools (pool TEXT PRIMARY KEY, blocked INTEGER DEFAULT 0, until REAL DEFAULT 0, owner TEXT, lease REAL DEFAULT 0)')
+            db.execute('INSERT INTO pools(pool, until) VALUES (?, ?)', (f'claude:{self.h}/.claude', self.agora + 9000))
+        self.rodar()
+        self.rodar(8900)
+        self.assertEqual(self.conta(), 'inematds')
+        self.rodar(9100)
+        self.assertEqual(self.conta(), 'nei')
+
+
+    def test_queda_no_meio_da_troca_de_conta_mantem_a_volta(self):
+        self.claude('nei', 99, reset=7200)
+        certo = self.m.mt.trocar_conta
+        def morre(plat, c):
+            certo(plat, c)
+            raise KeyboardInterrupt
+        self.m.mt.trocar_conta = morre
+        self.inicio['openpcbotv3'] = self.agora - 9000
+        with self.assertRaises(KeyboardInterrupt):
+            self.rodar()
+        self.m.mt.trocar_conta = certo
+        self.rodar(300)
+        e = self.m.ler_estado()
+        self.assertEqual((self.conta(), e['conta']['claude']['de'], e['manual']), ('inematds', 'nei', {}))
+        self.assertEqual(self.reinicios, [['openpcbotv3']])
+        self.rodar(7300)
+        self.assertEqual(self.conta(), 'nei')
+
+    def test_motor_devolvido_a_mao_com_limite_cheio_fica(self):
+        self.claude('nei', 99, reset=20000); self.claude('inematds', 99, reset=20000)
+        arqs = {p: p.read_bytes() for _, p in self.m._arquivos() if p.exists()}
+        self.rodar()
+        for p, b in arqs.items():
+            p.write_bytes(b)
+        self.m.mt.gravar_motor(self.m.mt.POR_ID['inemaccbot'], 'claude')
+        self.rodar(300); self.rodar(600)
+        self.assertEqual({p: p.read_bytes() for p in arqs}, arqs)
+        self.assertEqual(len(self.avisos), 2)
+        self.assertIn('à mão', self.avisos[1])
+
+    def test_uso_arredonda_para_baixo(self):
+        self.claude('nei', 97.9)
+        self.rodar()
+        self.assertEqual(self.conta(), 'nei')
+
+
+if __name__ == '__main__':
+    unittest.main()

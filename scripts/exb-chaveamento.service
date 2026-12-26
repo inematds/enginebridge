@@ -1,0 +1,9 @@
+[Unit]
+Description=exb: confere o limite do Claude e do Codex e troca de conta antes de acabar
+
+[Service]
+Type=oneshot
+Environment=PATH=%h/.npm-global/bin:%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/bin/python3 %h/projetos/enginebridge/scripts/chaveamento
+TimeoutStartSec=240
+MemoryMax=512M

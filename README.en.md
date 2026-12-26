@@ -8,7 +8,7 @@
 
 Your automation can stop when a subscription reaches its quota, even if another one is available. EngineBridge is a local tool for choosing which AI engine handles each stage and using a declared alternative when allowed. It is for people who maintain bots, scripts, and routines with Claude Code and Codex. You define profiles, models, and effort; the program resolves the choice without consulting an AI. Running text requires Python and subscription-authenticated programs.
 
-**Version 1.7.7 — functional local core; integration with real systems is still pending.**
+**Version 1.8.7 — functional local core; integration with real systems is still pending.**
 
 [Complete guide](https://inematds.github.io/enginebridge/guia/en/) · [Architecture](docs/ARQUITETURA.md) (Portuguese) · [Adoption plan](docs/ADOCAO.md) (Portuguese) · [References and Astra review](docs/REFERENCIAS.md) (Portuguese)
 
@@ -60,6 +60,7 @@ This kit helps you define which AI handles each stage of your automation and use
 
 - **[Claude account switcher](scripts/claude-conta)**: switches between two accounts and shows login, usage, and open sessions; the names are hardcoded and need adapting, on Linux.
 - **[Per-service switching panel](scripts/motor-troca)**: shows and switches the engine and account for each service; the list is the one for INEMA's systems and serves as a template to adapt.
+- **[Limit watcher](scripts/chaveamento)**: every 5 minutes it checks how much each account has used, warns at 90% and moves new work to another account at 98%; the numbers and the on/off switch live in one file.
 - **[Usage examples](examples/)**: show how a Python program and a terminal script look up the choice, without calling an AI.
 - **[Automated tests](tests/test_bridge.py)**: check selection, quota-based switching, blocks, and errors with dummy programs, without using up a subscription.
 - **[Supporting documents](docs/)**: explain the architecture, the plan for adopting it gradually, and future ideas that aren't ready yet.

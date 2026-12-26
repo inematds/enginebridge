@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.8.7 — 2026-12-26
+
+- **Troca de conta antes de o limite acabar** (Nei: "pode ativar o 90-98, mas veja nos painéis um lugar para eu mexer nesses números e ligar ou desligar"). `scripts/chaveamento`, a cada 5 minutos: aos 90% avisa, aos 98% passa os trabalhos novos para outra conta e, se nenhuma tiver folga, para o outro motor, com cópia exata para voltar igual. Volta sozinho quando o limite renova. Números e botões na Central, menu Limites de uso.
+- Só usa leitura local. Leitura velha nunca prova folga; limite de um modelo só (Fable) não dispara troca; conta escolhida à mão não é desfeita; queda no meio da troca é desfeita ou concluída na rodada seguinte.
+- `continua` pode segurar as sessões novas a partir dos 90% (opção, começa desligada).
+
 ## v1.7.7 — 2026-12-26
 
 - **Reconhece a falta de cota do Codex como ela chega de verdade.** A recusa real do `codex exec --json` traz só o texto ("You've hit your usage limit", "Your workspace is out of credits"), sem código. Antes virava "resultado incerto", sem passar para a alternativa. Agora suspende a conta e segue a alternativa declarada. O texto é lido só no evento de falha, nunca na resposta do modelo.

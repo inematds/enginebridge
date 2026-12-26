@@ -8,7 +8,7 @@
 
 Tu automatización puede detenerse cuando una suscripción alcanza su cuota, aunque haya otra disponible. EngineBridge es una herramienta local para elegir qué motor de IA atiende cada etapa y usar una alternativa declarada cuando esté permitido. Está pensada para quienes mantienen bots, scripts y rutinas con Claude Code y Codex. Tú defines los perfiles, modelos y esfuerzo; el programa resuelve la elección sin consultar a una IA. Para ejecutar textos, se necesitan Python y los programas autenticados mediante suscripción.
 
-**Versión 1.7.7 — núcleo local funcional; la integración con los sistemas reales aún está pendiente.**
+**Versión 1.8.7 — núcleo local funcional; la integración con los sistemas reales aún está pendiente.**
 
 [Guía completa](https://inematds.github.io/enginebridge/guia/es/) · [Arquitectura](docs/ARQUITETURA.md) · [Plan de adopción](docs/ADOCAO.md) · [Referencias y revisión de Astra](docs/REFERENCIAS.md)
 
@@ -62,6 +62,7 @@ Este kit te ayuda a definir qué IA se encarga de cada etapa de tu automatizaci�
 
 - **[Cambio de cuenta de Claude](scripts/claude-conta)**: alterna entre dos cuentas y muestra inicio de sesión, uso y sesiones abiertas; los nombres son fijos y requieren adaptación, en Linux.
 - **[Panel de cambio por servicio](scripts/motor-troca)**: muestra y cambia el motor y la cuenta de cada servicio; la lista es la de los sistemas de INEMA y sirve de modelo para adaptar.
+- **[Vigía de límites](scripts/chaveamento)**: cada 5 minutos revisa cuánto usó cada cuenta, avisa al 90% y pasa los trabajos nuevos a otra cuenta al 98%; los números y el interruptor quedan en un archivo.
 - **[Ejemplos de uso](examples/)**: muestran cómo un programa en Python y un script de terminal consultan la elección, sin llamar a ninguna IA.
 - **[Pruebas automáticas](tests/test_bridge.py)**: verifican la elección, el cambio por cuota, los bloqueos y los errores con programas ficticios, sin gastar la suscripción.
 - **[Documentos de apoyo](docs/)**: explican la arquitectura, el plan para adoptarlo poco a poco y las ideas futuras, que aún no están listas.
