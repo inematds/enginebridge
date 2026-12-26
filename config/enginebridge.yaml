@@ -59,11 +59,11 @@ projetos:
         nivel: topo
         timeout: 900
       # Fase 3 do zelador: revisor independente do conserto feito por um agente Claude. Outro motor (Codex)
-      # para não ser quem escreveu; Claude como alternativa se o Codex estiver sem cota.
+      # para não ser quem escreveu. Codex sem cota: o conserto espera guardado no zelador, nada é aprovado.
       revisar:
         motor: codex
         nivel: topo
-        alternativa: claude
+        alternativa: []  # sem reserva (Nei, 26/12/2026): Claude escreve, então Claude não aprova sozinho; o zelador guarda e espera
         timeout: 600
   # Somente exemplos: ainda não integrados aos projetos reais.
   consumidor-python:

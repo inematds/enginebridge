@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.7.7 — 2026-12-26
+
+- **Reconhece a falta de cota do Codex como ela chega de verdade.** A recusa real do `codex exec --json` traz só o texto ("You've hit your usage limit", "Your workspace is out of credits"), sem código. Antes virava "resultado incerto", sem passar para a alternativa. Agora suspende a conta e segue a alternativa declarada. O texto é lido só no evento de falha, nunca na resposta do modelo.
+- O motivo do erro do Codex aparece na mensagem.
+- **`zelador/revisar` sem alternativa.** Conserto feito pelo Claude só entra sozinho com aprovação do Codex; sem cota, o zelador guarda e tenta depois (precisa do zelador 1.11.2 ou mais novo).
+
 ## v1.7.6 — 2026-12-24
 
 - **`motor-troca` conhece mais dois sistemas: `imobviral` e `yt-pubx`** (título, descrição e capa dos vídeos). Os dois usavam o Codex e ficavam fora da lista, então uma troca geral não chegava neles.

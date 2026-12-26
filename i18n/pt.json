@@ -2,7 +2,7 @@
   "tagline": "Troque o motor sem perder o controle das suas automações",
   "hero": "Sua assinatura chegou ao limite? Prepare a alternativa com EngineBridge.",
   "lead": "Seus bots e scripts usam Claude Code ou Codex? Escolha o motor de cada etapa e veja quando outra assinatura pode assumir. Comece pela simulação; depois integre seus sistemas.",
-  "status": "v1.7.6 · Núcleo local · Integrações pendentes",
+  "status": "v1.7.7 · Núcleo local · Integrações pendentes",
   "summary_title": "Em resumo",
   "summary": "Sua automação pode parar quando uma assinatura atinge a cota, mesmo tendo outra disponível. O EngineBridge é uma ferramenta local para escolher qual motor de IA atende cada etapa e usar uma alternativa declarada quando isso for permitido. Serve para quem mantém bots, scripts e rotinas com Claude Code e Codex. Você define perfis, modelos e esforço; o programa resolve a escolha sem consultar uma IA. Para executar textos, precisa de Python e dos programas autenticados pela assinatura.",
   "understand": "Entender a troca",
