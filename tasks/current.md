@@ -4,7 +4,7 @@ Validar CLIs reais em laboratório; escolher dois consumidores textuais; integra
 
 ## Troca antes de o limite acabar — feita em 26/12/2026
 
-Vigia `scripts/chaveamento` ligado (90% avisa, 98% troca); números na Central, menu Limites de uso. Regras em [docs/CHAVEAMENTO-PREVENTIVO.md](../docs/CHAVEAMENTO-PREVENTIVO.md). Em aberto com o Nei: segurar trabalhos longos aos 90% (hoje só avisa) e ler o uso do Claude pela internet quando não há terminal aberto (hoje não lê).
+Vigia `scripts/chaveamento` ligado (90% avisa, 98% troca); números na Central, menu Limites de uso. Regras em [docs/CHAVEAMENTO-PREVENTIVO.md](../docs/CHAVEAMENTO-PREVENTIVO.md). Desde a 1.8.8, lê o uso do Claude pela internet (autorizado em 26/12). Em aberto com o Nei: segurar trabalhos longos aos 90% (hoje só avisa) e usar a conta guardada uma vez por dia para o login não vencer (hoje não).
 
 ## Mais adiante — pedido de 17/11/2026
 
