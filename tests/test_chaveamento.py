@@ -231,7 +231,7 @@ class Chaveamento(unittest.TestCase):
 
     def test_quem_confere_sem_cota_pergunta_mesmo_sem_troca(self):
         self.papeis()
-        self.codex('inematds', 99); self.codex('tec', 99)
+        self.codex('inematds', 99); self.codex('tec', 100)
         self.config(outro_motor=False)
         self.rodar(); self.rodar(300)
         self.assertEqual(len(self.avisos), 1)
@@ -291,6 +291,16 @@ class Chaveamento(unittest.TestCase):
         self.config(outro_motor=False)
         self.rodar()
         self.assertIn('Deixam de ter conferência cruzada: guias, cursos e páginas. Ainda sobra', self.avisos[0])
+
+    def test_conta_de_quem_confere_em_98_ainda_confere(self):
+        self.papeis(critico='claude', revisor='claude', dir_c='~/.claude-inematds', dir_r='~/.claude-inematds')
+        (self.h / 'projetos/inemaccbot/.env').write_text('MOTOR_PADRAO=codex\n')
+        self.config(outro_motor=False)
+        self.claude('nei', 99); self.claude('inematds', 98)
+        self.rodar()
+        self.assertNotIn('❓', self.avisos[0])   # continua cruzada até encher
+        self.claude('inematds', 100)
+        self.assertIn('Só dá para cruzar de novo quando o Claude renovar', self.m.pergunta_cruzada(self.m.ler_pares(), 'claude', self.rodar(300).s['claude']))
 
     def test_arquivo_estragado_nao_impede_a_troca_de_motor(self):
         self.papeis(); self.r7ex().write_text('etapas: [1, 2]\n')

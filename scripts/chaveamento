@@ -467,9 +467,9 @@ def seguro(f, *a):
         return f'\n\nNão consegui ver quem confere quem ({type(e).__name__}): olhe na Central, Chavear o exb.'
 
 
-def pergunta_cruzada(antes, plat, contas, cheia=98):
+def pergunta_cruzada(antes, plat, contas):
     """Conferências cruzadas que se perdem com `plat` sem folga. `contas`: {conta: situação} dele, para ver o que ainda sobra."""
-    sobra = {c: s for c, s in contas.items() if s['login'] and not s['bloqueada'] and s['pct'] is not None and s['pct'] < cheia and not s['ativa']}
+    sobra = {c: s for c, s in contas.items() if s['login'] and not s['bloqueada'] and s['pct'] is not None and s['pct'] < 100 and not s['ativa']}
     depois, perdidas = ler_pares(), []
     for p, (a, c, _) in antes.items():
         if a != c and p in depois:
@@ -801,12 +801,12 @@ class Rodada:
                     falhas = self.e['motor']['falhas']
                     pul = self.reiniciar(reinicia)
                     ocup = f" Ocupados agora, passam quando terminarem: {', '.join(pul)}." if pul else ''
-                    perg = conta + seguro(pergunta_cruzada, pares, plat, self.s[plat], self.cfg['troca_pct'])
+                    perg = conta + seguro(pergunta_cruzada, pares, plat, self.s[plat])
                     self.ler()
                 self.registra(f"{frase_uso(a)} e nenhuma outra conta do {NOME[plat]} tem folga. Passei os trabalhos para o {nome_conta(outro, do['conta'])}.{renova}{ocup}"
                               + (f" Não consegui trocar: {'; '.join(falhas)}." if falhas else '') + perg, avisa=True)
             else:
-                self.registra(f"{frase_uso(a)} e {f'você devolveu os trabalhos ao {NOME[plat]} à mão' if a_mao else 'não há outra conta com folga'}. Não troquei nada: os trabalhos esperam o limite renovar.{renova}{'' if a_mao else seguro(lambda: pergunta_cruzada(ler_pares(), plat, self.s[plat], self.cfg['troca_pct']))}", avisa=True, chave=ch + ':semsaida', ate=a['reset'])
+                self.registra(f"{frase_uso(a)} e {f'você devolveu os trabalhos ao {NOME[plat]} à mão' if a_mao else 'não há outra conta com folga'}. Não troquei nada: os trabalhos esperam o limite renovar.{renova}{'' if a_mao else seguro(lambda: pergunta_cruzada(ler_pares(), plat, self.s[plat]))}", avisa=True, chave=ch + ':semsaida', ate=a['reset'])
         except (SystemExit, Exception) as e:      # nunca derruba a rodada: avisa e tenta de novo na próxima
             self.registra(f"{frase_uso(a)}. Tentei passar para outra conta e não consegui: {str(e)[:200]}", avisa=True, chave=ch + ':erro', ate=self.agora + 3600)
             self.ler()
