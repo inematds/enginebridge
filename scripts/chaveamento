@@ -585,6 +585,13 @@ class Rodada:
             else:
                 self.e['conta'].pop(plat)          # não chegou a trocar
         if a and ant and a['conta'] != ant:
+            # Bot que estava ocupado na troca à mão: entra na fila de reinício; o que já reiniciou depois dela sai em pendentes().
+            try:
+                desde = (mt.CFG / f'{plat}-conta.env').stat().st_mtime
+            except OSError:
+                desde = self.agora
+            for u in mt.SEMPRE_LIGADOS[plat]:
+                self.e['pendentes'].setdefault(u, {'motivo': 'troca de conta à mão', 'desde': desde})
             self.e['conta'].pop(plat, None)
             self.e['manual'].pop(plat, None)
             if a['pct'] is not None and a['pct'] >= self.cfg['aviso_pct']:

@@ -2,6 +2,7 @@
 
 ## v1.9.9 — 2026-12-29
 
+- **Bot ocupado numa troca de conta feita à mão não fica mais para trás.** O vigia tenta de novo a cada 5 minutos, como já fazia na troca automática (com a troca automática ligada em Limites de uso).
 - `motor-troca status` diz, por etapa, a conta escrita no arquivo para cada motor (`contas_fixas`: `claude_dir` e `codex_home`) e as contas sem o conector que ela usa (`contas_sem`). A Central usa isso na tela Chavear o exb.
 - O aviso de conector ausente olha a conta em que a etapa roda de verdade e vale também para etapa com `mcp_servidor` sem `capacidade: mcp` (gitbombando).
 

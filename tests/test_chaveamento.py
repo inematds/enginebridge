@@ -131,6 +131,17 @@ class Chaveamento(unittest.TestCase):
         self.rodar()
         self.assertEqual(self.conta(), 'inematds')
 
+    def test_troca_a_mao_reinicia_depois_o_bot_que_estava_ocupado(self):
+        self.rodar()
+        self.m.mt.trocar_conta('claude', 'inematds')
+        self.inicio = {'openpcbotv3': 1, 'inemaccbot': time.time() + 60}   # v3 ainda é o processo antigo; o outro já reiniciou
+        self.m.mt.reiniciar = lambda u: (self.reinicios.append(list(u)), ([], {x: 'ocupado' for x in u}))[1]
+        self.rodar(300)
+        self.assertEqual((self.reinicios, list(self.m.ler_estado()['pendentes'])), ([['openpcbotv3']], ['openpcbotv3']))
+        self.inicio['openpcbotv3'] = time.time() + 60
+        self.rodar(600)
+        self.assertEqual((len(self.reinicios), self.m.ler_estado()['pendentes'], self.conta()), (1, {}, 'inematds'))
+
     def test_cinco_horas_tambem_manda(self):
         self.claude('nei', 20, cinco=99)
         self.rodar()
