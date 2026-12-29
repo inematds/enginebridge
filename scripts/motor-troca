@@ -32,8 +32,9 @@ MOTORES = ('claude', 'codex')
 CONTAS = {'claude': ('nei', 'inematds'), 'codex': ('nei', 'inematds', 'tec')}
 PASTA_CODEX = {'nei': '.codex', 'inematds': '.codex-2', 'tec': '.codex-tec'}
 # Os mesmos serviços que o claude-conta/codex-conta reiniciam com --reinicia.
-SEMPRE_LIGADOS = {'claude': ('openpcbotv3', 'inemaccbot', 'aventuras-produz', 'aventuras-fila'),
-                  'codex': ('openpcbotv3', 'inemaccbot', 'aventuras-produz', 'aventuras-fila', 'yt-master-dashboard')}
+# hindsight (memória) e openpcbot (v2) leem a conta ao subir (Nei, 29/12/2026: itens 4 e 5 da lista de contas).
+SEMPRE_LIGADOS = {'claude': ('openpcbotv3', 'inemaccbot', 'aventuras-produz', 'aventuras-fila', 'hindsight', 'openpcbot'),
+                  'codex': ('openpcbotv3', 'inemaccbot', 'aventuras-produz', 'aventuras-fila', 'yt-master-dashboard', 'hindsight', 'openpcbot')}
 
 # id → como ler/gravar o motor. tipo: yaml-raiz (linha "motor:"), yaml-etapas (linhas "    motor:"),
 # exb (motor_preferido), env (CHAVE=valor num .env), fixo (só leitura).
@@ -155,7 +156,7 @@ def ocupado(unidade):
             return f'{n} pedido(s) em andamento' if n else None
         except sqlite3.Error:
             return None
-    if unidade == 'inemaccbot':
+    if unidade in ('inemaccbot', 'hindsight', 'openpcbot'):   # chamada de IA em andamento = processo filho
         p = pid_de(unidade)
         if not p:
             return None

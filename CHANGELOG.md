@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.11.11 — 2026-12-29
+
+- **Memória (hindsight) e bot v2 (openpcbot) entram na troca de conta.** Reiniciam quando ela muda, só sem chamada de IA em andamento; ocupados, o vigia tenta de novo a cada 5 minutos. Vale também para `claude-conta --reinicia`.
+
 ## v1.10.11 — 2026-12-29
 
 - `motor-troca status`: as dúvidas da Rede INEMA no Telegram também seguem o motor do exb.

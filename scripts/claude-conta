@@ -13,7 +13,14 @@
 set -euo pipefail
 ENV="$HOME/.config/inema/claude-conta.env"
 CLAUDE_BIN="${CLAUDE_BIN:-$HOME/.local/bin/claude}"
-SERVICOS=(openpcbotv3 inemaccbot continua aventuras-produz aventuras-fila)
+SERVICOS=(openpcbotv3 inemaccbot continua aventuras-produz aventuras-fila hindsight openpcbot)
+
+# Memória e bot v2 (Nei, 29/12/2026): com chamada de IA em andamento (processo filho) não reiniciam; o vigia tenta depois.
+ocupado() {
+  case "$1" in hindsight|openpcbot) ;; *) return 1 ;; esac
+  local p; p=$(systemctl --user show -p MainPID --value "$1")
+  [ "${p:-0}" != 0 ] && [ -n "$(ps -o pid= --ppid "$p")" ]
+}
 # O que a pasta nova compartilha com a ~/.claude (o login e o ~/.claude.json ficam separados).
 LINKS=(settings.json CLAUDE.md skills agents plugins hooks runbooks statusline-command.sh projects fable-rule.md)
 
@@ -96,6 +103,7 @@ echo "Já vale para: terminais novos, timers e serviços que iniciarem agora e o
 
 if [ $reinicia -eq 1 ]; then
   for s in "${SERVICOS[@]}"; do
+    if ocupado "$s"; then echo "  ocupado, segue na conta anterior por enquanto: $s"; continue; fi
     systemctl --user is-active -q "$s" 2>/dev/null && systemctl --user restart "$s" && echo "  reiniciado: $s"
   done
 else
