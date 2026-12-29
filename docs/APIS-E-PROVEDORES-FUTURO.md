@@ -28,4 +28,22 @@ Portanto o executor de API existe; o que falta é **política**, não transporte
 - OpenRouter como agregador: quais modelos, roteamento do provedor, política de dados.
 - Outros independentes (ex.: modelos locais via Ollama já aprovados) entram pela mesma política; modelo local novo segue a regra de aprovação.
 
+## Terceira opção da chave (Nei, 29/12/2026: guardar, não fazer agora)
+
+Hoje a chave só conhece Claude e Codex. Sugestão registrada, não aprovada para construir: **OpenCode como terceiro motor, com o modelo escolhido por variável** (Ollama ou OpenRouter por trás).
+
+| Caminho | A favor | Contra |
+|---|---|---|
+| OpenCode | texto e agente; já instalado; `opencode-distri` tem travas | mais uma peça; o runner do inemaccbot (`docs/motor-opencode.md`) nunca rodou com a CLI real |
+| OpenRouter direto | muitos modelos, sem usar a máquina | pago por uso; pede autorização e teto; só texto |
+| Ollama direto | sem custo por uso nem cota; `qwen3.8:27b` instalado | disputa a GPU com os vídeos; só texto |
+
+- **Ganho principal:** com um motor sem cota, a conferência continua cruzada (um escreve, o terceiro confere).
+- **O perfil `assinatura` do OpenCode não conta como terceira opção:** usa o mesmo login do ChatGPT que o Codex.
+- **`INEMA_OPENROUTER_*` hoje aponta para modelos Claude.** Para ser um terceiro olhar, precisa ser outra família.
+- A troca automática não passa sozinha para motor pago (item 3 acima).
+- Ordem sugerida: 1) OpenCode com o Qwen local em texto curto (nível MENOR); 2) conferente reserva, comparando as notas dele com as do Codex em peças antigas; 3) OpenRouter com teto por dia, só se o local não bastar.
+- Onde mexer: `core.py`, `cli.py` e `adapters.py` aceitam só `claude` e `codex`; o mesmo em `motor-troca` (`MOTORES`), no `ia_motor.py` e na Central.
+- Usar modelo local em finalidade nova e usar a API do OpenRouter pedem, cada um, o sim do Nei.
+
 Relacionado: [chaveamento preventivo](CHAVEAMENTO-PREVENTIVO.md), [adoção](ADOCAO.md), [arquitetura](ARQUITETURA.md).
