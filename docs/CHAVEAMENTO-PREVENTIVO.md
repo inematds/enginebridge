@@ -14,7 +14,7 @@ O Nei aprovou: "pode ativar o 90-98, mas veja nos paineis um lugar pra mim mexer
 - **Volta:** sozinha quando a janela da conta original renova (botão próprio). Se o Nei trocar à mão no meio, vale a escolha dele: se a conta escolhida já estava cheia, nada muda até ela renovar.
 - **Codex nei nunca é destino** (conta banida em 04/11/2026).
 - **Não muda:** o que já está rodando, terminais abertos, imagem e API. Tradutor, crítico e revisor não mudam na troca de motor (ficam no `modelos.env`). Na troca de conta do Claude, crítico e revisor ficam na conta escrita lá; na do Codex, seguem a conta em uso.
-- **Quem confere** (Nei, 29/12/2026): se a troca tira a conferência cruzada, ou deixa crítico ou revisor na conta cheia, o aviso no v3 pergunta quem vai atender e aponta a tela da Central. O vigia nunca grava essa escolha. Com um motor sem cota em todas as contas não há como cruzar: a escolha é seguir no mesmo motor (outro modelo ou esforço) até ele renovar. Sem resposta, as peças seguem. Na volta, papel mudado no meio continua como foi escolhido, e o aviso diz como era.
+- **Quem confere** (Nei, 29/12/2026): se a troca tira a conferência cruzada, ou deixa crítico ou revisor na conta cheia, o aviso no v3 pergunta quem vai atender e aponta a tela da Central. O vigia nunca grava essa escolha. O aviso diz se ainda sobra cota em outra conta para conferir nela; sem sobra, só cruza de novo quando o motor renovar. Sem resposta, as peças seguem. Na volta, papel mudado no meio continua como foi escolhido, e o aviso diz como era.
 
 O texto abaixo é a proposta original, de 16/11/2026.
 

@@ -203,7 +203,7 @@ class Chaveamento(unittest.TestCase):
         self.claude('nei', 99, reset=7200); self.claude('inematds', 95)
         self.rodar(); self.rodar(300)
         self.assertEqual(len(self.avisos), 1)
-        self.assertIn('❓ Quem confere agora? Sem o Claude, deixam de ser cruzadas: guias, cursos e páginas, vídeos do explicavideos.', self.avisos[0])
+        self.assertIn('❓ Quem confere agora? Deixam de ter conferência cruzada: guias, cursos e páginas, vídeos do explicavideos. Ainda sobra um resto em Claude inematds (95% usada)', self.avisos[0])
         self.assertIn('Sem resposta', self.avisos[0])
         self.assertEqual((self.h / '.config/inema/modelos.env').read_bytes(), antes)
         self.claude('nei', 99, reset=7200)
@@ -225,7 +225,7 @@ class Chaveamento(unittest.TestCase):
         self.claude('nei', 99, reset=7200)
         self.rodar(7300)
         self.assertEqual(len(self.avisos), 2)
-        self.assertIn('Crítico está em Claude mc, conta do Claude nei; antes era Codex mc', self.avisos[1])
+        self.assertIn('Crítico está em Claude mc, conta do Claude nei, reserva claude:claude-sonnet-5-6:low; antes era Codex mc', self.avisos[1])
         self.assertNotIn('Revisor está', self.avisos[1])
         self.assertEqual((self.h / '.config/inema/modelos.env').read_bytes(), escolha)
 
@@ -236,14 +236,15 @@ class Chaveamento(unittest.TestCase):
         self.rodar(); self.rodar(300)
         self.assertEqual(len(self.avisos), 1)
         self.assertIn('Não troquei nada', self.avisos[0])
-        self.assertIn('Sem o Codex, deixam de ser cruzadas: guias', self.avisos[0])
+        self.assertIn('Deixam de ter conferência cruzada: guias', self.avisos[0])
+        self.assertIn('quando o Codex renovar', self.avisos[0])
 
     def test_troca_de_conta_pergunta_por_quem_ficou_na_conta_cheia(self):
         antes = self.papeis(dir_r='~/.claude-inematds')
         self.claude('nei', 98, reset=7200)
         self.rodar()
         self.assertEqual(self.conta(), 'inematds')
-        self.assertIn('Crítico (só se o Codex falhar) ficou na Claude nei, que encheu', self.avisos[0])
+        self.assertIn('Continuam na Claude nei, que encheu: Crítico (só se o Codex falhar).', self.avisos[0])
         self.assertNotIn('Revisor', self.avisos[0])
         self.assertEqual((self.h / '.config/inema/modelos.env').read_bytes(), antes)
 
@@ -251,7 +252,7 @@ class Chaveamento(unittest.TestCase):
         for k in ({'dir_c': '~/.claude-inematds', 'dir_r': '~/.claude-inematds'}, {'reserva': '', 'dir_r': '~/.claude-inematds'}):
             with self.subTest(k):
                 self.papeis(**k)
-                self.assertEqual(self.m.pergunta_conta('nei'), '')
+                self.assertEqual(self.m.pergunta_conta('claude', 'nei'), '')
         self.papeis()
         self.codex('inematds', 99)
         self.rodar()                           # conta do Codex: crítico e revisor já seguem a escolha geral
@@ -269,6 +270,58 @@ class Chaveamento(unittest.TestCase):
         e = self.m.ler_estado(); e['conta']['claude'].pop('papeis'); self.m.gravar_estado(e)
         self.rodar(7300)
         self.assertEqual((self.conta(), len(self.avisos)), ('nei', 1))
+
+    def r7ex(self, motor='claude', fixa='    claude_dir: ~/.claude\n'):
+        arq = self.h / 'projetos/r7ex/producao/ia.yaml'
+        arq.parent.mkdir(parents=True, exist_ok=True)
+        arq.write_text(f'etapas:\n  critico_plano:\n    tipo: assinatura\n    motor: {motor}\n    modelo: TOPO\n    capacidade: texto\n{fixa}')
+        return arq
+
+    def test_etapa_com_conta_escrita_na_conta_cheia_tambem_e_perguntada(self):
+        self.papeis(dir_c='~/.claude-inematds', dir_r='~/.claude-inematds'); self.r7ex()
+        self.claude('nei', 98, reset=7200)
+        self.rodar()
+        self.assertIn('Continuam na Claude nei, que encheu: a conferência de plano do r7ex.', self.avisos[0])
+        self.assertNotIn('Crítico', self.avisos[0])
+
+    def test_quem_confere_noutra_conta_com_resto_nao_conta_como_perdido(self):
+        self.papeis(critico='claude', revisor='claude', dir_c='~/.claude-inematds', dir_r='')
+        (self.h / 'projetos/inemaccbot/.env').write_text('MOTOR_PADRAO=codex\n')
+        self.claude('nei', 99); self.claude('inematds', 95)
+        self.config(outro_motor=False)
+        self.rodar()
+        self.assertIn('Deixam de ter conferência cruzada: guias, cursos e páginas. Ainda sobra', self.avisos[0])
+
+    def test_arquivo_estragado_nao_impede_a_troca_de_motor(self):
+        self.papeis(); self.r7ex().write_text('etapas: [1, 2]\n')
+        self.assertEqual(list(self.m.ler_pares()), ['guias, cursos e páginas', 'vídeos do explicavideos'])
+        self.claude('nei', 99); self.claude('inematds', 95)
+        def quebra(*a):
+            raise AttributeError('x')
+        self.m.pergunta_cruzada = quebra
+        self.rodar()
+        self.assertIn('Passei os trabalhos para o', self.avisos[0])
+        self.assertIn('Não consegui ver quem confere quem', self.avisos[0])
+        self.assertTrue(self.reinicios)
+
+    def test_troca_combinada_leva_o_aviso_da_conta(self):
+        self.papeis(dir_r='~/.claude-inematds')
+        (self.h / 'projetos/inemaccbot/.env').write_text('MOTOR_PADRAO=codex\n')
+        self.codex('inematds', 99); self.codex('tec', 99); self.claude('nei', 95)
+        self.rodar()
+        self.assertEqual(self.conta(), 'inematds')
+        self.assertTrue(any('Continuam na Claude nei, que encheu: Crítico' in a for a in self.avisos), self.avisos)
+
+    def test_queda_na_segunda_troca_guarda_o_caminho_de_volta(self):
+        self.papeis()
+        self.claude('nei', 98, reset=7200)
+        self.rodar()
+        r = self.m.ler_estado()['conta']['claude']
+        e = self.m.ler_estado()
+        e['conta']['claude'] = {'de': 'nei', 'volta': r['volta'], 'papeis': r['papeis'], 'para': 'nei', 'em': self.agora + 300, 'anterior': r}
+        self.m.gravar_estado(e)                # caiu depois de gravar a intenção e antes de trocar
+        self.rodar(600)
+        self.assertEqual((self.conta(), self.m.ler_estado()['conta']['claude']), ('inematds', r))
 
     def test_juiz_da_rede_segue_o_exb_no_cadastro(self):
         def rede():

@@ -304,6 +304,15 @@ class BridgeTests(unittest.TestCase):
         self.assertIn('--no-subagents', args)
         self.assertEqual(args[args.index('--web-search') + 1], 'disabled')
 
+    @unittest.skipUnless(os.environ.get('EXB_SONDA_CODEX') == '1', 'EXB_SONDA_CODEX=1: needs the installed codex and node')
+    def test_installed_codex_offers_no_agent_tool(self):
+        repo = Path(__file__).resolve().parents[1]
+        r = subprocess.run(['node', str(repo / 'tests/sonda_codex.mjs'), str(repo)], capture_output=True, text=True, timeout=40)
+        d = json.loads(r.stdout)
+        # `exec` is listed but its host is off; the rest only talks to a person, who does not exist here.
+        self.assertLessEqual(set(d['diretas']), {'functions.' + x for x in ('exec', 'wait', 'request_user_input_async', 'send_message_to_user_async')})
+        self.assertIn('code-mode host is disabled', d['exec'])
+
     def test_any_codex_tool_item_invalidates_the_answer(self):
         def raw(kind):
             return '\n'.join(json.dumps(e) for e in ({'type': 'item.completed', 'item': {'type': kind}},

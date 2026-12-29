@@ -310,12 +310,12 @@ def _conta_da_pasta(motor, pasta):
 
 def etapas_de(arq):
     try:
-        d = yaml.safe_load(arq.read_text()) or {}
-    except Exception:
+        etapas = dict((yaml.safe_load(arq.read_text()) or {}).get('etapas') or {})
+    except Exception:                          # ilegível ou fora do formato: um projeto não derruba os outros
         return None
     env = ler_env(CFG / 'modelos.env')
     out = []
-    for nome, c in (d.get('etapas') or {}).items():
+    for nome, c in etapas.items():
         if not isinstance(c, dict):
             continue
         motor = str(c.get('motor')).strip('"')

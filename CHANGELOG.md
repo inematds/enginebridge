@@ -7,8 +7,9 @@
 
 ## v1.10.9 — 2026-12-29
 
-- **A troca automática pergunta quem confere** (Nei: "se a troca é feita, pedir para selecionar quem vai atender as cruzadas"). Motor sem cota em todas as contas: o aviso diz quais peças deixam de ter conferência cruzada. Conta do Claude cheia: diz se o crítico ou o revisor ficou nela. A escolha é feita na Central, que grava; o vigia só lê o `modelos.env`. Sem resposta, as peças seguem.
+- **A troca automática pergunta quem confere** (Nei: "se a troca é feita, pedir para selecionar quem vai atender as cruzadas"). Motor sem cota em todas as contas: o aviso diz quais peças deixam de ter conferência cruzada. Conta cheia: diz se o crítico, o revisor ou a conferência de um projeto ficou nela. A escolha é feita na Central, que grava; o vigia só lê o `modelos.env`. Sem resposta, as peças seguem.
 - Na volta, se o crítico ou o revisor foi mudado durante a troca, o aviso diz como era antes. Sem resposta, vale a escolha feita.
+- Troca de conta interrompida no meio não perde mais o caminho de volta da troca anterior, e um `ia.yaml` fora do formato não impede a troca dos outros projetos.
 - `motor-troca status`: o juiz da Rede INEMA aparece seguindo o motor do exb; as dúvidas do Telegram continuam fixas no Claude.
 
 ## v1.9.9 — 2026-12-29
