@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.10.9 — 2026-12-29
+
+- **A troca automática pergunta quem confere** (Nei: "se a troca é feita, pedir para selecionar quem vai atender as cruzadas"). Motor sem cota em todas as contas: o aviso diz quais peças deixam de ter conferência cruzada. Conta do Claude cheia: diz se o crítico ou o revisor ficou nela. A escolha é feita na Central, que grava; o vigia só lê o `modelos.env`. Sem resposta, as peças seguem.
+- Na volta, se o crítico ou o revisor foi mudado durante a troca, o aviso diz como era antes. Sem resposta, vale a escolha feita.
+- `motor-troca status`: o juiz da Rede INEMA aparece seguindo o motor do exb; as dúvidas do Telegram continuam fixas no Claude.
+
 ## v1.9.9 — 2026-12-29
 
 - **Bot ocupado numa troca de conta feita à mão não fica mais para trás.** O vigia tenta de novo a cada 5 minutos, como já fazia na troca automática (com a troca automática ligada em Limites de uso).

@@ -234,9 +234,12 @@ AGENDADOS = [
     {'id': 'inemanews', 'nome': 'inemanews (notícias)', 'arquivo': P / 'inemanews/auto/ia.yaml', 'cron': ['gera-noticias.sh']},
     {'id': 'telegram', 'nome': 'Resumos do Telegram (inemabuscas)', 'arquivo': P / 'telegramtopicosindex/auto/ia.yaml', 'cron': ['sync-telegram.sh', 'sync-resumos.sh'], 'timers': ['free-youtube']},
 ]
-# Chamam o motor direto no código (sem ia.yaml): aparecem, sem botão.
+# Chamam o motor direto no código (sem ia.yaml): aparecem, sem botão. Uma etapa só, ou a lista `etapas`.
 AGENDADOS_FIXOS = [
-    {'id': 'rede-inema', 'nome': 'Rede INEMA (agente)', 'timers': ['rede-inema-agente'], 'motor': 'claude', 'modelo': 'sonnet (REDE_MODELO)', 'motivo': 'fixo no código: rede-inema-pro/agente/avalia.mjs'},
+    {'id': 'rede-inema', 'nome': 'Rede INEMA (agente)', 'timers': ['rede-inema-agente'], 'etapas': [
+        # `segue`: lê o motor do exb a cada pedido (rede-inema-pro/agente/modelo.mjs, Nei, 29/12/2026).
+        {'etapa': 'juiz', 'segue': True, 'nivel': 'MENOR'},
+        {'etapa': 'dúvidas', 'motor': 'claude', 'nivel': 'MENOR', 'motivo': 'fixo no código: rede-inema-pro/agente/duvidas.mjs'}]},
     {'id': 'portal-novidades', 'nome': 'Portal: novidades e tradução', 'cron': ['gera-novidades.sh'], 'motor': 'claude', 'modelo': 'tradutor central (INEMA_TRADUCAO_MODELO)', 'motivo': 'usa o inema-traduz'},
 ]
 # Zelador: etapas no enginebridge.yaml (`nivel:`), não num ia.yaml. O motor segue o exb; só nível e esforço mudam aqui.
@@ -449,6 +452,18 @@ def ajustar_etapa(alvo, etapa, motor, nivel, esforco):
     return [f"{alvo}/{etapa}: {d['motor']} {nivel} ({d['modelo']}{' ' + d['esforco'] if d['esforco'] else ''})"]
 
 
+def _etapas_fixas(f):
+    if 'etapas' not in f:
+        return [{'etapa': '—', 'motor': f['motor'], 'modelo': f['modelo'], 'esforco': None, 'trocavel': False, 'motivo': f['motivo']}]
+    env, exb, out = ler_env(CFG / 'modelos.env'), ler_motor(POR_ID['exb']), []
+    for e in f['etapas']:
+        motor = (exb if exb in MOTORES else 'claude') if e.get('segue') else e['motor']   # sem leitura do exb, o juiz fica no Claude
+        modelo, esforco, nivel = _resolve(motor, e['nivel'], None, env)
+        out.append({'etapa': e['etapa'], 'motor': motor, 'modelo': modelo, 'esforco': esforco if motor == 'codex' else None, 'nivel': nivel, 'trocavel': False,
+                    'motivo': 'segue o motor do exb' if e.get('segue') else e['motivo']})
+    return out
+
+
 def agendados():
     esc = contas_escolhidas()
     out = []
@@ -465,9 +480,10 @@ def agendados():
                 'trocavel': False, 'motivo': 'segue o motor do exb', 'etapas': ez, 'alertas': [], 'conta': {m: esc[m] for m in sorted({e['motor'] for e in ez}) if m in esc},
                 'arquivo': str(ZELADOR['arquivo']).replace(str(HOME), '~')})
     for f in AGENDADOS_FIXOS:
-        out.append({'id': f['id'], 'nome': f['nome'], 'timers': f.get('timers', []), 'cron': f.get('cron', []), 'motor': f['motor'],
-                    'trocavel': False, 'motivo': f['motivo'], 'conta': {f['motor']: esc[f['motor']]},
-                    'etapas': [{'etapa': '—', 'motor': f['motor'], 'modelo': f['modelo'], 'esforco': None, 'trocavel': False, 'motivo': f['motivo']}]})
+        et = _etapas_fixas(f)
+        mot = sorted({e['motor'] for e in et})
+        out.append({'id': f['id'], 'nome': f['nome'], 'timers': f.get('timers', []), 'cron': f.get('cron', []), 'motor': mot[0] if len(mot) == 1 else 'misto',
+                    'trocavel': False, 'motivo': et[0]['motivo'], 'conta': {m: esc[m] for m in mot}, 'etapas': et})
     return out
 
 

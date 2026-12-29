@@ -190,6 +190,95 @@ class Chaveamento(unittest.TestCase):
         self.assertIn('Não troquei nada', self.avisos[0])
         self.assertIn('motor: claude', (self.h / 'projetos/imobviral/auto/ia.yaml').read_text())
 
+    # ---- quem confere quando a troca mexe na conferência cruzada (Nei, 29/12/2026) ----
+    def papeis(self, critico='codex', revisor='codex', dir_c='', dir_r='', reserva='claude:claude-sonnet-5-6:low'):
+        arq = self.h / '.config/inema/modelos.env'
+        base = ''.join(l for l in arq.read_text().splitlines(True) if not l.startswith(('INEMA_CRITICO', 'INEMA_REVISOR')))
+        arq.write_text(base + f'INEMA_CRITICO_MOTOR={critico}\nINEMA_CRITICO_MODELO=mc\nINEMA_CRITICO_CLAUDE_DIR={dir_c}\nINEMA_CRITICO_RESERVA={reserva}\n'
+                       f'INEMA_REVISOR_MOTOR={revisor}\nINEMA_REVISOR_MODELO=mr\nINEMA_REVISOR_CLAUDE_DIR={dir_r}\n')
+        return arq.read_bytes()
+
+    def test_troca_de_motor_pergunta_quem_confere_e_nao_grava_nos_papeis(self):
+        antes = self.papeis()
+        self.claude('nei', 99, reset=7200); self.claude('inematds', 95)
+        self.rodar(); self.rodar(300)
+        self.assertEqual(len(self.avisos), 1)
+        self.assertIn('❓ Quem confere agora? Sem o Claude, deixam de ser cruzadas: guias, cursos e páginas, vídeos do explicavideos.', self.avisos[0])
+        self.assertIn('Sem resposta', self.avisos[0])
+        self.assertEqual((self.h / '.config/inema/modelos.env').read_bytes(), antes)
+        self.claude('nei', 99, reset=7200)
+        self.rodar(7300)                       # voltou e ninguém mexeu: silêncio, como antes
+        self.assertEqual(len(self.avisos), 1)
+
+    def test_troca_de_motor_sem_conferencia_cruzada_nao_pergunta(self):
+        self.papeis(critico='claude', revisor='claude', dir_c='~/.claude-inematds', dir_r='~/.claude-inematds')
+        self.claude('nei', 99); self.claude('inematds', 95)
+        self.rodar()
+        self.assertEqual(len(self.avisos), 1)
+        self.assertNotIn('❓', self.avisos[0])   # não era cruzada: não há o que perder
+
+    def test_volta_do_motor_diz_o_que_foi_escolhido_no_meio(self):
+        self.papeis()
+        self.claude('nei', 99, reset=7200); self.claude('inematds', 95)
+        self.rodar()
+        escolha = self.papeis(critico='claude')
+        self.claude('nei', 99, reset=7200)
+        self.rodar(7300)
+        self.assertEqual(len(self.avisos), 2)
+        self.assertIn('Crítico está em Claude mc, conta do Claude nei; antes era Codex mc', self.avisos[1])
+        self.assertNotIn('Revisor está', self.avisos[1])
+        self.assertEqual((self.h / '.config/inema/modelos.env').read_bytes(), escolha)
+
+    def test_quem_confere_sem_cota_pergunta_mesmo_sem_troca(self):
+        self.papeis()
+        self.codex('inematds', 99); self.codex('tec', 99)
+        self.config(outro_motor=False)
+        self.rodar(); self.rodar(300)
+        self.assertEqual(len(self.avisos), 1)
+        self.assertIn('Não troquei nada', self.avisos[0])
+        self.assertIn('Sem o Codex, deixam de ser cruzadas: guias', self.avisos[0])
+
+    def test_troca_de_conta_pergunta_por_quem_ficou_na_conta_cheia(self):
+        antes = self.papeis(dir_r='~/.claude-inematds')
+        self.claude('nei', 98, reset=7200)
+        self.rodar()
+        self.assertEqual(self.conta(), 'inematds')
+        self.assertIn('Crítico (só se o Codex falhar) ficou na Claude nei, que encheu', self.avisos[0])
+        self.assertNotIn('Revisor', self.avisos[0])
+        self.assertEqual((self.h / '.config/inema/modelos.env').read_bytes(), antes)
+
+    def test_troca_de_conta_sem_papel_preso_nao_pergunta(self):
+        for k in ({'dir_c': '~/.claude-inematds', 'dir_r': '~/.claude-inematds'}, {'reserva': '', 'dir_r': '~/.claude-inematds'}):
+            with self.subTest(k):
+                self.papeis(**k)
+                self.assertEqual(self.m.pergunta_conta('nei'), '')
+        self.papeis()
+        self.codex('inematds', 99)
+        self.rodar()                           # conta do Codex: crítico e revisor já seguem a escolha geral
+        self.assertEqual(self.conta('codex'), 'tec')
+        self.assertNotIn('❓', self.avisos[0])
+
+    def test_papeis_sem_linha_usam_o_padrao_dos_programas(self):
+        p = self.m.ler_papeis()
+        self.assertEqual((p['critico']['motor'], p['critico']['conta'], p['revisor']['motor'], p['revisor']['conta']), ('claude', 'inematds', 'codex', 'inematds'))
+
+    def test_registro_antigo_sem_papeis_volta_calado(self):
+        self.papeis()
+        self.claude('nei', 98, reset=7200)
+        self.rodar()
+        e = self.m.ler_estado(); e['conta']['claude'].pop('papeis'); self.m.gravar_estado(e)
+        self.rodar(7300)
+        self.assertEqual((self.conta(), len(self.avisos)), ('nei', 1))
+
+    def test_juiz_da_rede_segue_o_exb_no_cadastro(self):
+        def rede():
+            r = next(a for a in self.m.mt.agendados() if a['id'] == 'rede-inema')
+            return r['motor'], [(e['etapa'], e['motor'], e['motivo']) for e in r['etapas']]
+        fixo = ('dúvidas', 'claude', 'fixo no código: rede-inema-pro/agente/duvidas.mjs')
+        self.assertEqual(rede(), ('claude', [('juiz', 'claude', 'segue o motor do exb'), fixo]))
+        (self.h / 'projetos/enginebridge/config/enginebridge.yaml').write_text('global:\n  motor_preferido: codex\n')
+        self.assertEqual(rede(), ('misto', [('juiz', 'codex', 'segue o motor do exb'), fixo]))
+
     def test_codex_nei_nunca_e_destino(self):
         self.codex('inematds', 99); self.codex('tec', 99); self.codex('nei', 0)
         self.config(outro_motor=False)

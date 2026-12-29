@@ -412,6 +412,75 @@ def voltar_motor(reg):
     return mantidos, reinicia
 
 
+# ---------- quem confere quem ----------
+# Nei, 29/12/2026: se a troca mexe na conferência cruzada, perguntar quem vai atender. O vigia só lê e pergunta; quem
+# grava a escolha é a Central (o modelos.env nunca é editado daqui). Sem resposta, a peça segue; este aviso é o registro.
+# Mesmos pares da Central (PARES em central.html), menos o conserto do zelador: esse espera, nunca segue sem cruzar.
+PAPEIS = {'critico': ('Crítico', 'claude'), 'revisor': ('Revisor', 'codex')}   # nome e motor de fábrica (critico_motor.py, revisor.py)
+PARES = [('guias, cursos e páginas', 'servico:inemaccbot', 'papel:revisor'), ('vídeos do explicavideos', 'servico:inemaccbot', 'papel:critico'),
+         ('plano do r7ex', 'servico:inemaccbot', 'etapa:r7ex:critico_plano'), ('roteiro do rtex', 'servico:inemaccbot', 'etapa:rtex:critico'),
+         ('vídeo do gitbombando', 'etapa:gitbombando:roteiro', 'etapa:gitbombando:revisao_video'),
+         ('carrossel do gitbombando', 'etapa:gitbombando:carrossel_textos', 'etapa:gitbombando:carrossel_revisao')]
+
+
+def ler_papeis():
+    """Motor, modelo e conta do Claude do crítico e do revisor, como os programas leem."""
+    env, out = mt.ler_env(mt.CFG / 'modelos.env'), {}
+    for k, (_, fabrica) in PAPEIS.items():
+        pre = f'INEMA_{k.upper()}_'
+        out[k] = {'motor': env.get(pre + 'MOTOR') or fabrica, 'modelo': env.get(pre + 'MODELO') or '',
+                  'conta': 'inematds' if 'inematds' in env.get(pre + 'CLAUDE_DIR', '~/.claude-inematds') else 'nei'}
+    out['critico']['reserva'] = env.get('INEMA_CRITICO_RESERVA', 'claude') != ''   # linha vazia = sem reserva
+    return out
+
+
+def ler_pares():
+    """{peça: (motor de quem escreve, motor de quem confere)}. Peça sem leitura fica de fora."""
+    papeis, etapas = ler_papeis(), {}
+
+    def motor(ref):
+        tipo, nome, *et = ref.split(':')
+        if tipo == 'papel':
+            return papeis[nome]['motor']
+        if tipo == 'servico':
+            return mt.ler_motor(mt.POR_ID[nome])
+        if nome not in etapas:
+            etapas[nome] = {e['etapa']: e['motor'] for e in mt.etapas_de(mt.AG_POR_ID[nome]['arquivo']) or []}
+        return etapas[nome].get(et[0])
+    lidos = {p: (motor(a), motor(c)) for p, a, c in PARES}
+    return {p: m for p, m in lidos.items() if all(x in mt.MOTORES for x in m)}
+
+
+def pergunta_cruzada(antes, acabou):
+    """Conferências cruzadas que se perdem com `acabou` sem cota em todas as contas."""
+    depois = ler_pares()
+    perdidas = [p for p, (a, c) in antes.items() if a != c and p in depois and (depois[p][0] == depois[p][1] or depois[p][1] == acabou)]
+    if not perdidas:
+        return ''
+    return (f"\n\n❓ Quem confere agora? Sem o {NOME[acabou]}, deixam de ser cruzadas: {', '.join(perdidas)}. Escolha na Central, Chavear o exb, "
+            f"Quem confere quem. Só volta a cruzar quando o {NOME[acabou]} renovar. Sem resposta, as peças seguem sem conferência cruzada.")
+
+
+def pergunta_conta(conta):
+    """Crítico e revisor presos na conta do Claude que encheu: a troca de conta não leva os dois."""
+    presos = [PAPEIS[k][0] + ('' if v['motor'] == 'claude' else ' (só se o Codex falhar)') for k, v in ler_papeis().items()
+              if v['conta'] == conta and (v['motor'] == 'claude' or v.get('reserva', True))]
+    if not presos:
+        return ''
+    return (f"\n\n❓ Quem confere agora? {' e '.join(presos)} {'ficaram' if len(presos) > 1 else 'ficou'} na {nome_conta('claude', conta)}, que encheu. "
+            "Escolha a conta na Central, menu Papéis. Sem resposta, fica como está até ela renovar.")
+
+
+def papeis_mudados(antes):
+    """Na volta: o que foi escolhido durante a troca continua valendo; diz como era, para devolver se quiser."""
+    if not antes:
+        return ''
+    diz = lambda v: f"{NOME.get(v['motor'], v['motor'])} {v['modelo']}".strip() + f", conta do Claude {v['conta']}"
+    agora = ler_papeis()
+    m = [f"{PAPEIS[k][0]} está em {diz(agora[k])}; antes era {diz(v)}" for k, v in antes.items() if k in agora and any(agora[k][c] != v[c] for c in ('motor', 'modelo', 'conta'))]
+    return f"\n\n❓ Quer devolver quem confere? {'. '.join(m)}. Mude na Central, menu Papéis. Sem resposta, fica a sua escolha." if m else ''
+
+
 # ---------- rodada ----------
 def inicio_de(unidade):
     """Quando o processo atual do serviço começou; None se não está rodando."""
@@ -545,7 +614,7 @@ class Rodada:
     def passar(self, plat, a, d):
         """Muda de conta com o caminho de volta gravado antes; se a troca falhar, o registro volta ao que era."""
         orig = self.e['conta'].get(plat)
-        novo = {'de': orig['de'], 'volta': orig['volta']} if orig else {'de': a['conta'], 'volta': a['reset'] or self.agora + SEM_HORA_S}
+        novo = {'de': orig['de'], 'volta': orig['volta'], 'papeis': orig.get('papeis')} if orig else {'de': a['conta'], 'volta': a['reset'] or self.agora + SEM_HORA_S, 'papeis': ler_papeis()}
         self.e['conta'][plat] = {**novo, 'para': d['conta'], 'em': self.agora}
         gravar_estado(self.e)
         try:
@@ -557,8 +626,11 @@ class Rodada:
                     self.e['conta'][plat] = orig
             raise
         self.e['conta'][plat]['feita'] = True
+        if plat == 'claude':
+            extra += pergunta_conta(a['conta'])
         if novo['de'] == d['conta']:
             self.e['conta'].pop(plat)
+            extra += papeis_mudados(novo['papeis'])
         return extra
 
     def pendentes(self):
@@ -610,7 +682,8 @@ class Rodada:
             return
         extra = '' if self.seco else self.mudar_conta(plat, r['de'])
         self.e['conta'].pop(plat)
-        self.registra(f"{nome_conta(plat, r['de'])} renovou o limite. Os trabalhos novos voltaram para ela.{extra}")
+        muda = papeis_mudados(r.get('papeis'))
+        self.registra(f"{nome_conta(plat, r['de'])} renovou o limite. Os trabalhos novos voltaram para ela.{extra}{muda}", avisa=bool(muda))
         self.ler()
 
     def livre(self, s, volta):
@@ -649,8 +722,9 @@ class Rodada:
             mantidos, reinicia = voltar_motor(r)
             self.reiniciar(reinicia)
         self.e.pop('motor')
+        muda = papeis_mudados(r.get('papeis'))
         self.registra(f"{NOME[r['de']]} renovou o limite. Os trabalhos que estavam no {NOME[r['para']]} voltaram para ele."
-                      + (f" Ficaram no {NOME[r['para']]}, porque foram mexidos depois: {', '.join(mantidos)}." if mantidos else ''), avisa=bool(mantidos))
+                      + (f" Ficaram no {NOME[r['para']]}, porque foram mexidos depois: {', '.join(mantidos)}." if mantidos else '') + muda, avisa=bool(mantidos or muda))
 
     def plataforma(self, plat):
         a, outro = self.ativa[plat], 'codex' if plat == 'claude' else 'claude'
@@ -684,23 +758,24 @@ class Rodada:
                 if not self.seco:
                     self.ler()
             elif do:
-                falhas, ocup = [], ''
+                falhas, ocup, papeis, pares, perg = [], '', ler_papeis(), ler_pares(), ''
                 if not self.seco:
                     if not do['ativa']:
                         self.passar(outro, self.ativa[outro], do)
                     def anota(reg):
-                        self.e['motor'] = {**reg, 'volta': a['reset'] or self.agora + SEM_HORA_S}
+                        self.e['motor'] = {**reg, 'papeis': papeis, 'volta': a['reset'] or self.agora + SEM_HORA_S}
                         self.e['pendentes'].update({u: {'motivo': 'troca de motor', 'desde': time.time()} for i in reg['env'] for u in mt.POR_ID[i]['reinicia']})
                         gravar_estado(self.e)
                     reinicia = trocar_motor(plat, outro, self.agora, anota)
                     falhas = self.e['motor']['falhas']
+                    perg = pergunta_cruzada(pares, plat)
                     pul = self.reiniciar(reinicia)
                     ocup = f" Ocupados agora, passam quando terminarem: {', '.join(pul)}." if pul else ''
                     self.ler()
                 self.registra(f"{frase_uso(a)} e nenhuma outra conta do {NOME[plat]} tem folga. Passei os trabalhos para o {nome_conta(outro, do['conta'])}.{renova}{ocup}"
-                              + (f" Não consegui trocar: {'; '.join(falhas)}." if falhas else ''), avisa=True)
+                              + (f" Não consegui trocar: {'; '.join(falhas)}." if falhas else '') + perg, avisa=True)
             else:
-                self.registra(f"{frase_uso(a)} e {f'você devolveu os trabalhos ao {NOME[plat]} à mão' if a_mao else 'não há outra conta com folga'}. Não troquei nada: os trabalhos esperam o limite renovar.{renova}", avisa=True, chave=ch + ':semsaida', ate=a['reset'])
+                self.registra(f"{frase_uso(a)} e {f'você devolveu os trabalhos ao {NOME[plat]} à mão' if a_mao else 'não há outra conta com folga'}. Não troquei nada: os trabalhos esperam o limite renovar.{renova}{'' if a_mao else pergunta_cruzada(ler_pares(), plat)}", avisa=True, chave=ch + ':semsaida', ate=a['reset'])
         except (SystemExit, Exception) as e:      # nunca derruba a rodada: avisa e tenta de novo na próxima
             self.registra(f"{frase_uso(a)}. Tentei passar para outra conta e não consegui: {str(e)[:200]}", avisa=True, chave=ch + ':erro', ate=self.agora + 3600)
             self.ler()
