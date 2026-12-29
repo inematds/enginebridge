@@ -297,6 +297,22 @@ class BridgeTests(unittest.TestCase):
         self.assertNotIn('CLAUDE_CODE_USE_BEDROCK', env)
         self.assertIn('forced_login_method="chatgpt"', command(self.resolved()['rotas'][0]))
 
+    def test_codex_text_only_has_no_agent_tools(self):
+        args = command(self.resolved()['rotas'][0])
+        off = {args[i + 1] for i, x in enumerate(args) if x == '--disable'}
+        self.assertLessEqual({'shell_tool', 'view_image', 'multi_agent_v2', 'sleep_tool', 'plugins', 'hooks'}, off)
+        self.assertIn('--no-subagents', args)
+        self.assertEqual(args[args.index('--web-search') + 1], 'disabled')
+
+    def test_any_codex_tool_item_invalidates_the_answer(self):
+        def raw(kind):
+            return '\n'.join(json.dumps(e) for e in ({'type': 'item.completed', 'item': {'type': kind}},
+                             {'type': 'item.completed', 'item': {'type': 'agent_message', 'text': 'x'}}, {'type': 'turn.completed'}))
+        for kind in ('command_execution', 'mcp_tool_call', 'web_search', 'file_change', 'tool_call', 'future_tool'):
+            self.assertEqual(parse_output('codex', raw(kind), 0)['status'], 'ferramenta-inesperada', kind)
+        for kind in ('reasoning', 'error'):
+            self.assertEqual(parse_output('codex', raw(kind), 0)['status'], 'ok', kind)
+
     def test_invalid_effort_refused_not_translated(self):
         self.cfg['perfis']['codex-principal']['esforco'] = 'max'
         self.save()

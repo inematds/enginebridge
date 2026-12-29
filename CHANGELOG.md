@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.10.10 — 2026-12-29
+
+- **Executor de texto no Codex sem nenhuma ferramenta de agente.** Faltava desligar a criação de subagentes (terminal, arquivos e internet já estavam desligados). Provado com um modelo falso local no codex-cli 0.180.0.
+- Resposta do Codex com qualquer item de ferramenta, conhecido ou novo, é descartada; antes só quatro tipos eram reconhecidos.
+
 ## v1.10.9 — 2026-12-29
 
 - **A troca automática pergunta quem confere** (Nei: "se a troca é feita, pedir para selecionar quem vai atender as cruzadas"). Motor sem cota em todas as contas: o aviso diz quais peças deixam de ter conferência cruzada. Conta do Claude cheia: diz se o crítico ou o revisor ficou nela. A escolha é feita na Central, que grava; o vigia só lê o `modelos.env`. Sem resposta, as peças seguem.

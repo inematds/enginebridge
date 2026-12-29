@@ -20,12 +20,19 @@ def clean_environment(route):
     return env
 
 
+# Text only: every agent tool off. Checked against a fake local model on 29/12/2026 (codex-cli 0.180.0): before this
+# list the model could still spawn sub-agents. Same list as rede-inema-pro/agente/codex.mjs.
+CODEX_OFF = ('shell_tool', 'unified_exec', 'view_image', 'code_mode', 'code_mode_host', 'apps', 'plugins', 'remote_plugin', 'hooks', 'browser_use',
+             'browser_use_external', 'in_app_browser', 'computer_use', 'image_generation', 'multi_agent', 'multi_agent_v2', 'goals', 'sleep_tool', 'tool_suggest')
+CODEX_TEXT_ITEMS = {'agent_message', 'reasoning', 'error'}   # any other item is a tool, known or new
+
+
 def command(route):
     if route['motor'] == 'codex':
-        args = [route['binario'], 'exec', '--ephemeral', '--ignore-user-config', '--ignore-rules',
+        args = [route['binario'], 'exec', '--ephemeral', '--no-subagents', '--web-search', 'disabled', '--ignore-user-config', '--ignore-rules',
                 '--skip-git-repo-check', '--json', '-s', 'read-only', '-m', route['modelo'],
                 '-c', 'approval_policy="never"', '-c', 'forced_login_method="chatgpt"', '-c', 'model_provider="openai"']
-        for feature in ('shell_tool', 'unified_exec', 'code_mode', 'code_mode_host', 'apps', 'browser_use', 'computer_use', 'image_generation', 'multi_agent', 'multi_agent_v2'):
+        for feature in CODEX_OFF:
             args.extend(['--disable', feature])
         if route['esforco']:
             args.extend(['-c', 'model_reasoning_effort=' + json.dumps(route['esforco'])])
@@ -78,7 +85,7 @@ def parse_output(engine, raw, returncode):
             failure = last_error = None
             for event in events:
                 item = event.get('item', {})
-                if item.get('type') in {'command_execution', 'mcp_tool_call', 'file_change', 'web_search'}:
+                if item.get('type') and item['type'] not in CODEX_TEXT_ITEMS:
                     effect = True
                 if event.get('type') == 'item.completed' and item.get('type') == 'agent_message':
                     texts.append(item.get('text', ''))
