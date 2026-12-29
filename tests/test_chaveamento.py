@@ -333,14 +333,14 @@ class Chaveamento(unittest.TestCase):
         self.rodar(600)
         self.assertEqual((self.conta(), self.m.ler_estado()['conta']['claude']), ('inematds', r))
 
-    def test_juiz_da_rede_segue_o_exb_no_cadastro(self):
+    def test_rede_segue_o_exb_no_cadastro(self):
         def rede():
             r = next(a for a in self.m.mt.agendados() if a['id'] == 'rede-inema')
             return r['motor'], [(e['etapa'], e['motor'], e['motivo']) for e in r['etapas']]
-        fixo = ('dúvidas', 'claude', 'fixo no código: rede-inema-pro/agente/duvidas.mjs')
-        self.assertEqual(rede(), ('claude', [('juiz', 'claude', 'segue o motor do exb'), fixo]))
+        segue = lambda m: (m, [('juiz', m, 'segue o motor do exb'), ('dúvidas', m, 'segue o motor do exb')])
+        self.assertEqual(rede(), segue('claude'))
         (self.h / 'projetos/enginebridge/config/enginebridge.yaml').write_text('global:\n  motor_preferido: codex\n')
-        self.assertEqual(rede(), ('misto', [('juiz', 'codex', 'segue o motor do exb'), fixo]))
+        self.assertEqual(rede(), segue('codex'))
 
     def test_codex_nei_nunca_e_destino(self):
         self.codex('inematds', 99); self.codex('tec', 99); self.codex('nei', 0)

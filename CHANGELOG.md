@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.10.11 — 2026-12-29
+
+- `motor-troca status`: as dúvidas da Rede INEMA no Telegram também seguem o motor do exb.
+
 ## v1.10.10 — 2026-12-29
 
 - **Executor de texto no Codex sem nenhuma ferramenta de agente.** Faltava desligar a criação de subagentes (terminal, arquivos e internet já estavam desligados). Provado com um modelo falso local no codex-cli 0.180.0.

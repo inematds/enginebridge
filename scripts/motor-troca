@@ -239,7 +239,7 @@ AGENDADOS_FIXOS = [
     {'id': 'rede-inema', 'nome': 'Rede INEMA (agente)', 'timers': ['rede-inema-agente'], 'etapas': [
         # `segue`: lê o motor do exb a cada pedido (rede-inema-pro/agente/modelo.mjs, Nei, 29/12/2026).
         {'etapa': 'juiz', 'segue': True, 'nivel': 'MENOR'},
-        {'etapa': 'dúvidas', 'motor': 'claude', 'nivel': 'MENOR', 'motivo': 'fixo no código: rede-inema-pro/agente/duvidas.mjs'}]},
+        {'etapa': 'dúvidas', 'segue': True, 'nivel': 'MENOR'}]},
     {'id': 'portal-novidades', 'nome': 'Portal: novidades e tradução', 'cron': ['gera-novidades.sh'], 'motor': 'claude', 'modelo': 'tradutor central (INEMA_TRADUCAO_MODELO)', 'motivo': 'usa o inema-traduz'},
 ]
 # Zelador: etapas no enginebridge.yaml (`nivel:`), não num ia.yaml. O motor segue o exb; só nível e esforço mudam aqui.
