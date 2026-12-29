@@ -300,6 +300,11 @@ def conectores(motor, conta):
     return nomes
 
 
+def _conta_da_pasta(motor, pasta):
+    n = Path(str(pasta)).name
+    return ('inematds' if n == '.claude-inematds' else 'nei') if motor == 'claude' else {v: k for k, v in PASTA_CODEX.items()}.get(n, n)
+
+
 def etapas_de(arq):
     try:
         d = yaml.safe_load(arq.read_text()) or {}
@@ -313,14 +318,18 @@ def etapas_de(arq):
         motor = str(c.get('motor')).strip('"')
         modelo, esforco, nivel = _resolve(motor, c.get('modelo'), c.get('esforco'), env)
         troca = c.get('tipo') == 'assinatura' and c.get('capacidade') in CAPS_TROCA and motor in MOTORES
-        alerta = None
-        if c.get('capacidade') == 'mcp' and motor in MOTORES:
+        alerta, sem = None, []
+        # Etapa presa numa pasta de conta, por motor: vale também se ela for para o outro motor.
+        fixas = {m: _conta_da_pasta(m, c[k]) for m, k in (('claude', 'claude_dir'), ('codex', 'codex_home')) if c.get(k)}
+        if (c.get('capacidade') == 'mcp' or c.get('mcp_servidor')) and motor in MOTORES:
             srv = c.get('mcp_servidor', 'metricool-inematds')
-            conta = contas_escolhidas()[motor]
+            sem = [x for x in CONTAS[motor] if srv not in conectores(motor, x)]
+            conta = fixas.get(motor) or contas_escolhidas()[motor]
             if srv not in conectores(motor, conta):
                 alerta = f'conector {srv} sem login na conta {motor} {conta}: a etapa vai recusar sem publicar'
         out.append({'etapa': nome, 'tipo': c.get('tipo'), 'motor': motor, 'modelo': modelo, 'esforco': esforco, 'nivel': nivel,
                     'capacidade': c.get('capacidade'), 'trocavel': troca, 'alerta': alerta,
+                    'contas_fixas': fixas, 'contas_sem': sem,
                     'esforco_proprio': bool(nivel and c.get('esforco') not in (None, c.get('modelo'))),
                     # O que o ajuste por etapa pode mudar: tudo, só nível e esforço (MCP: a conta do conector prende o motor; sem capacidade declarada, idem, e a capa fica de fora), ou nada.
                     'ajuste': 'tudo' if troca else 'nivel' if c.get('tipo') == 'assinatura' and motor in MOTORES

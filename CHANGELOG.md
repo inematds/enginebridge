@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.9.9 — 2026-12-29
+
+- `motor-troca status` diz, por etapa, a conta escrita no arquivo para cada motor (`contas_fixas`: `claude_dir` e `codex_home`) e as contas sem o conector que ela usa (`contas_sem`). A Central usa isso na tela Chavear o exb.
+- O aviso de conector ausente olha a conta em que a etapa roda de verdade e vale também para etapa com `mcp_servidor` sem `capacidade: mcp` (gitbombando).
+
 ## v1.8.9 — 2026-12-26
 
 - **A conta guardada não some mais da troca** (Nei: "pode usar a inematds uma vez por dia"). Uma vez por dia, com o login vencido, o vigia faz um pedido mínimo na `inematds` pela assinatura, e o Claude renova o login dela. Gasta um pouco da cota dessa conta, sem cobrança. Falha avisa no v3.
